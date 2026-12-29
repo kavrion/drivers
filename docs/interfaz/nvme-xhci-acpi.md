@@ -33,4 +33,5 @@ Detalle canónico: [tecnica/03-nvme-xhci-acpi.md](../tecnica/03-nvme-xhci-acpi.m
 - `acpi::tpm2`: `Tpm2::parse` expone `control_address`, `start_method`
   (`is_crb`, `is_crb_polling`), trailer de log rev >= 4 y `summary_line()`;
   `tpm2` (CRB/codecs) y `vtd` (tablas VT-d) tienen API propia. La programación
-  de VT-d/IR y el driver TPM (`/dev/tpm0`) se integran en `kernel`.
+  de VT-d/IR y el driver TPM (`/dev/tpm0`) se integran en
+  `repos/services/src/{iommu.rs,tpm.rs}` sobre esta crate.
