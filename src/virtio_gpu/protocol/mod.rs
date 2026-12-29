@@ -1,9 +1,9 @@
 //! Virtio-gpu control-queue wire protocol (2D subset).
 //!
-//! Layouts mirror `linux/virtio_gpu.h` and the virtio 1.2 specification. All
-//! multi-byte fields are little-endian on the wire; the `#[repr(C)]` structs
-//! document the in-memory layout and are serialized field by field by the
-//! codec, never by casting a byte slice.
+//! Layouts follow the virtio-gpu 1.2 specification. All multi-byte fields are
+//! little-endian on the wire; the `#[repr(C)]` structs document the in-memory
+//! layout and are serialized field by field by the codec, never by casting a
+//! byte slice.
 //!
 //! Only the 2D command set is modeled: display information, resource
 //! management, scanout, flush, transfer and capsets. 3D/virgl, blobs, EDID and

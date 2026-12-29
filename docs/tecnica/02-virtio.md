@@ -230,7 +230,7 @@ crate, en `repos/services/src/input/` y
    `recycle` lo devuelve a avail) y `EventSink` sobre
    `kernel_gfx::input::EventQueue`, con `set_who(device_index)`,
    `set_now(reloj)` y `push` del `InputEvent` neutral.
-3. `repos/services/src/input.rs` y `repos/abi-linux/src/dispatch/io/input/`
+3. `repos/services/src/input/` y `repos/abi-linux/src/dispatch/io/input/`
    exponen `/dev/input/eventN` (char 13:64+N): `read` de `struct input_event`
    de 24 B, `poll(POLLIN)`, `EVIOCGNAME(256) = 0x81004506`,
    `EVIOCGBIT(0, 4) = 0x80044520` y `EVIOCGBIT(EV_KEY, 96) = 0x80604521`,

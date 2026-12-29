@@ -82,7 +82,7 @@ pub mod config {
     pub const EV_BITS: u8 = 0x11;
     pub const ABS_INFO: u8 = 0x12;
 
-    /// Spec spellings used by `linux/virtio_input.h`.
+    /// Spec spellings from the virtio-input protocol.
     pub const VIRTIO_INPUT_CFG_UNSET: u8 = UNSET;
     pub const VIRTIO_INPUT_CFG_ID_NAME: u8 = ID_NAME;
     pub const VIRTIO_INPUT_CFG_ID_SERIAL: u8 = ID_SERIAL;
@@ -105,10 +105,9 @@ pub mod config {
 ///
 /// The virtio-input wire format uses the hardware input type selectors and
 /// code ranges exposed by the neutral `kernel_gfx::input` model. These bounds
-/// only validate untrusted device data; no Linux userspace UAPI constants live
-/// here.
+/// only validate untrusted device data; no userspace ABI constants live here.
 pub const MAX_EVENT_TYPE: u16 = 0x1f;
-/// Largest key/button code accepted from a device.
+/// Largest virtio-input key/button code accepted from a device.
 pub const MAX_KEY_CODE: u16 = 0x2ff;
 /// Largest relative-axis code accepted from a device.
 pub const MAX_REL_CODE: u16 = 0x0f;

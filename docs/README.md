@@ -7,6 +7,15 @@ no repite el diseño de los documentos técnicos ni el árbol de
 `estructura.md`; ayuda a localizar el contrato, el módulo y la prueba que
 corresponden a cada cambio.
 
+> **Actualización 2026-12-29 (auditoría de neutralidad):** se revisó la
+documentación tras la pasada de extracción/neutralización: los protocolos de
+hardware (virtio, PCIe, NVMe, xHCI, AHCI, HDA, etc.) permanecen en este crate;
+el mapeo HID→código neutral vive en `src/input.rs` y `src/xhci/hid.rs`, mientras
+que HID→evdev Linux y la política `/lib/firmware`/updates/sysfs viven en
+`repos/abi-linux/src/dispatch/io/input/{hid.rs,firmware.rs}` (default neutral
+sin raíces en `FirmwarePaths`); `repos/abi-linux` publica la uAPI evdev. La
+suite sigue en **404 tests de host**.
+
 ## Qué es esta carpeta y cómo usarla
 
 `docs/` se organiza en cuatro niveles:
@@ -280,7 +289,8 @@ Límites actuales:
   e `repos/kernel/src/init.rs` (composición), con `/dev/sda` y `/dev/sdaN` y
   read/write/flush; faltan varios puertos, NCQ y hotplug.
 - PS/2/i8042: integrado como fallback en `repos/services/src/input/ps2.rs` con
-  teclado y ratón evdev; faltan extensiones del protocolo y hotplug.
+  teclado y ratón sobre eventos neutrales (la capa evdev Linux vive en
+  `repos/abi-linux`); faltan extensiones del protocolo y hotplug.
 - xHCI: controlador completo por polling (rings, contextos, slots, puertos,
   teclado boot HID); `repos/services` añade MSI-X (vector 0x52) e IRQ. Sin
   hubs, streams ni hot-plug.
@@ -314,7 +324,8 @@ Deuda y próximos pasos:
 5. AHCI: varios puertos, NCQ y hotplug; PS/2: extensiones del protocolo y
    hotplug.
 6. HDA/firmware/r8169/energía: adaptadores en `repos/services` (`/dev/snd/*`,
-   `/lib/firmware`+sysfs, probe PCI/`NetDevice`, SCI/sysfs/input).
+   `FirmwarePaths` neutral + sysfs/uevent con la política Linux `/lib/firmware`
+   en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
 7. ACPI/AML: Embedded Controller, power resources, `_PRT` completo y reserva de
    regiones; ATS/PRI, aislamiento DMA estricto y RMRR efectivo en VT-d.
 8. TPM2: TIS (start method 6), TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log`,
