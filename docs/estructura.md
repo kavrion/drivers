@@ -1,14 +1,14 @@
 # kernel-drivers — estructura
 
-Referencia de organización del crate `kernel-drivers`: qué hay en `src/`, qué
-responsabilidad tiene cada archivo, dónde va el código nuevo y qué no debe
-entrar en el repo.
+Referencia de organización del crate `kernel-drivers` (repositorio
+`repos/drivers`): qué hay en `src/`, qué responsabilidad tiene cada archivo,
+dónde va el código nuevo y qué no debe entrar en el repo.
 
 ## 1. Vista general
 
 ```text
-kernel-drivers/
-├── Cargo.toml            # crate no_std; deps: kernel-abi, kernel-core
+repos/drivers/
+├── Cargo.toml            # crate no_std; dependencia única: kernel-core
 ├── README.md
 ├── LICENSE / NOTICE
 ├── rust-toolchain.toml
@@ -263,7 +263,7 @@ solo detalla las dependencias estructurales.
 | `acpi` | 65 | 15 base (RSDP, cabeceras, MADT, MCFG, FADT, helpers), 8 de `tables` (con TPM2), 10 de `dmar`, 8 de `tpm2` y 24 de `aml`. |
 | `rtc` | 8 | CMOS, BCD/binario, 12/24 h, siglo, fechas Unix y update-in-progress acotado. |
 | `tpm2` | 12 | CRB mock (camino feliz, timeouts, localidad, registros, tamaños, bounds/fallback, TPM_RC), stub TIS y bytes wire de Startup/GetCapability/PCR_Read/PCR_Extend. |
-| **Total** | **395** | Verificado con `cargo test -p kernel-drivers --offline`. |
+| **Total** | **397** | Verificado con `cargo test -p kernel-drivers --offline`. |
 
 Comandos:
 
@@ -278,7 +278,9 @@ cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warn
 - `unsafe`: el crate declara `#![forbid(unsafe_code)]`. `in`/`out`, MMIO, DMA e
   interrupciones se implementan en `kernel-core`/`arch` detrás de contratos
   seguros.
-- Crates externos: solo `kernel-abi` y `kernel-core` como dependencias.
+- Crates externos: solo `kernel-core` como dependencia; `KernelError` y
+  `KernelResult` son alias neutrales de `KvError`/`KvResult`, sin `errno`
+  Linux.
 - `std` fuera de tests. `alloc` está permitido para parsers/codecs acotados
   (`acpi::aml`, `tpm2::commands`); evita asignación en bucles calientes de
   driver cuando haya alternativa en pila.
@@ -299,7 +301,7 @@ cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warn
 ## 7. Límites de dependencia y tamaño
 
 ```text
-kernel-drivers -> kernel-abi, kernel-core
+kernel-drivers -> kernel-core
 ```
 
 - Prohibido depender de `kernel`, `kernel-fs`, `kernel-net`, `kernel-gfx`,
@@ -336,5 +338,5 @@ Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`:
 | `nic` | `src/nic.rs` | Clasificación de NICs cableadas y Wi-Fi por PCI ID y alcance implementado. |
 | `nvme::sgl` | `src/nvme/sgl.rs` | Codec de descriptores SGL de 16 bytes (data block, bit bucket, segment). |
 
-Total vigente: 395 tests de host; matriz de equipos y política de no soportados
+Total vigente: 397 tests de host; matriz de equipos y política de no soportados
 en [`hardware-soportado.md`](hardware-soportado.md).

@@ -18,7 +18,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 - AML mínimo en `src/acpi/aml.rs`: namespace, `Name`/`Scope`/`Device`/`Method`,
   `Package`/`Buffer`/integers, evaluador acotado y `\_S5`; el kernel hace
   poweroff ACPI (`reboot(2)` y builtin `poweroff`) y el smoke AML lo verifica.
-- 395 tests host y clippy limpio.
+- 397 tests host y clippy limpio.
 
 ## Estado
 
@@ -82,7 +82,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   faltan extensiones del protocolo y hotplug. HDA, firmware, r8169 y
   energía/sensores tienen modelos/controladores host-testeables, con adaptadores
   de `kernel` pendientes.
-- La suite de host suma 395 tests: incluye el cierre P0 de hardware del
+- La suite de host suma 397 tests: incluye el cierre P0 de hardware del
   2026-12-19 (PCIe ECAM/enumeración/MSI, ACPI IRQ/EC/power, AHCI, i8042,
   firmware, USB/HID/BOT/hub/CDC, HDA, r8169, NICs y codec SGL NVMe), además de
   ACPI XSDT/RSDT, FADT/DSDT, DMAR, TPM2, xHCI/e1000e, VT-d/IR, MSI-X, AML y
@@ -121,7 +121,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 
 ## Cierre P0 hardware (2026-12-19)
 
-Añadidos y probados en host (395 tests en `kernel-drivers`): PCIe ECAM desde
+Añadidos y probados en host (397 tests en `kernel-drivers`): PCIe ECAM desde
 MCFG (`pci/ecam.rs`), enumeración recursiva con puentes/multifunción y
 reasignación de BARs 32/64 bits (`pci/enumerate.rs`), MSI y asignador de
 vectores (`pci/msi.rs`), enrutado ACPI/I/O APIC/`_PRT` (`acpi/irq.rs`), EC

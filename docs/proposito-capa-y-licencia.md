@@ -15,24 +15,27 @@ crates externos.
 
 ## Capa
 
-Segunda capa de servicios. Depende solo de `kernel-abi` y `kernel-core`. No contiene
-`unsafe`: MMIO, DMA, port I/O e interrupciones quedan detrás de contratos
-seguros en `kernel-core`/`arch`. `kernel` es quien compone y arranca los
-drivers.
+Segunda capa de servicios. Depende solo de `kernel-core` y usa los errores
+neutrales `KernelError`/`KernelResult` (alias de `KvError`/`KvResult` desde
+`kavrion-abi`), sin `errno` Linux. No contiene `unsafe`: MMIO, DMA, port I/O e
+interrupciones quedan detrás de contratos seguros en `kernel-core`/`arch`.
+`kernel` es quien compone y arranca los drivers.
 
 ## Dependencias
 
 ```text
-kernel-drivers -> kernel-abi, kernel-core
+kernel-drivers -> kernel-core
 ```
 
-Sin crates externos. `no_std` fuera de tests; no se necesita `alloc`.
+Sin crates externos ni dependencia de `kernel-abi`, `abi-linux` o
+`abi-native`. `no_std` fuera de tests; no se necesita `alloc`.
 
 ## Workspace
 
-Este repositorio forma parte del workspace del kernel Kavrion. Los crates entre
-repos usan dependencias de path hermanas (`../kernel-*`); clona el workspace
-completo para compilar.
+Este repositorio forma parte del workspace del kernel Kavrion (package
+`kernel-drivers`, repo `repos/drivers`). Los crates entre repos usan
+dependencias de path hermanas (`../core`, etc.); clona el workspace completo
+para compilar.
 
 ## License
 

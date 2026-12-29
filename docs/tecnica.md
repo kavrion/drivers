@@ -5,8 +5,10 @@ enumeración, MSI y MSI-X; virtio-pci legacy y moderno, protocolos
 virtio-blk/virtio-net/virtio-9p/virtio-gpu/virtio-input; controladores NVMe,
 e1000e/82574L, AHCI/SATA, xHCI, HDA, r8169 e i8042/PS2 con cableado en
 `kernel` cuando corresponde; ACPI/AML, DMAR/VT-d y TPM 2.0 CRB; matriz de
-hardware y política de no soportados en `hardware-soportado.md`; 395 tests de
-host.
+hardware y política de no soportados en `hardware-soportado.md`; 397 tests de
+host. El crate (`repos/drivers`) depende solo de `kernel-core` y usa los
+errores neutrales `KernelError`/`KernelResult` (alias de `KvError`/`KvResult`),
+sin `errno` Linux.
 
 El detalle está dividido por dominio. Este archivo solo indexa; no repite
 layouts ni firmas.

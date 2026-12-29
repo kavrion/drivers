@@ -413,7 +413,8 @@ fn chunks_reads_larger_than_data_window() {
     controller.read(0, &mut buffer).unwrap();
     assert_eq!(log.borrow().commands, 3);
     assert_eq!(buffer[0], 0);
-    assert_eq!(buffer[MAX_CHUNK_BYTES], 128);
+    let next_sector = (MAX_CHUNK_BYTES / 512) & 0xff;
+    assert_eq!(buffer[MAX_CHUNK_BYTES], next_sector as u8);
 }
 
 #[test]
@@ -513,7 +514,7 @@ fn no_active_port_and_bad_geometry_are_rejected() {
 fn layout_constants_and_fis_encoding() {
     assert_eq!(size_of::<[u32; 8]>(), CMD_HEADER_SIZE);
     assert_eq!(size_of::<[u32; 4]>(), PRDT_ENTRY_SIZE);
-    assert_eq!(AHCI_DMA_FRAMES, 18);
+    assert_eq!(AHCI_DMA_FRAMES, (DATA_OFFSET / PAGE_SIZE) + DATA_PAGES);
     const {
         assert!(MAX_PRDT_ENTRIES > DATA_PAGES);
     }

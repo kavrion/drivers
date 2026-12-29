@@ -109,16 +109,20 @@ Referencias primarias fuera de `docs/`:
 | `tpm2` | [`tpm2/mod.rs`](../src/tpm2/mod.rs), [`tpm2/crb.rs`](../src/tpm2/crb.rs), [`tpm2/commands.rs`](../src/tpm2/commands.rs), [`tpm2/transport.rs`](../src/tpm2/transport.rs) | Base TPM 2.0 no-hardware: trait MMIO de 4 KiB, CRB por polling con deadline, stub TIS y codecs big-endian; el kernel aporta el adaptador MMIO, el probe y `/dev/tpm0` | `TpmTransport`, `TpmError`, `CrbDriver`, `TisTransport`, `PcrSelection`, `TpmDigest`, `startup_command`, `get_capability_command`, `pcr_read_command`, `pcr_extend_sha256_command`, `parse_*` | 12 |
 | `rtc` | [`rtc.rs`](../src/rtc.rs) | Reloj CMOS y conversión a tiempo Unix | `CmosRtc`, `RtcDateTime`, `RtcError`, `RtcRegisters` | 8 |
 
-Total actual: **395 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md).
+Total actual: **397 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md). El repositorio es `repos/drivers` (package `kernel-drivers`).
 
 ## Contratos con el kernel y reglas de dependencia
 
 Dependencias del crate:
 
 ```text
-kernel-drivers -> kernel-abi   (errno)
-               -> kernel-core  (KernelError, KernelResult, mem, irq, port I/O)
+kernel-drivers -> kernel-core (KernelError, KernelResult, mem, irq, port I/O)
 ```
+
+`KernelError`/`KernelResult` son alias neutrales de `KvError`/`KvResult` de
+`kavrion-abi` expuestos por `kernel-core`; `kernel-drivers` no depende de
+`kernel-abi`, `kavrion-abi`, `abi-linux` ni `abi-native` y no usa `errno`
+Linux.
 
 Tipos compartidos que usa el crate:
 
@@ -217,10 +221,10 @@ con FACP/DSDT/SSDT, DMAR (DRHD/RMRR/ATSR) y modelo de dispositivo.
 Smokes relevantes, desde la raíz del workspace:
 
 ```bash
-python3 repos/kernel-tests/qemu/virtio-smoke.py esp
-python3 repos/kernel-tests/qemu/9p-smoke.py esp
-bash repos/kernel-tests/qemu/boot-smoke.sh esp
-bash repos/kernel-tests/qemu/matrix-smoke.sh
+python3 repos/tests/qemu/virtio-smoke.py esp
+python3 repos/tests/qemu/9p-smoke.py esp
+bash repos/tests/qemu/boot-smoke.sh esp
+bash repos/tests/qemu/matrix-smoke.sh
 ```
 
 | Smoke | Qué valida | Relación con este crate |
@@ -318,7 +322,7 @@ Deuda y próximos pasos:
   [`tecnica/06-e1000e.md`](tecnica/06-e1000e.md): contratos, layouts y
   comportamiento.
 - [`estructura.md`](estructura.md): árbol, módulos y límites.
-- En el workspace, `repos/kernel-tests/qemu/README.md` documenta los smokes y
+- En el workspace, `repos/tests/qemu/README.md` documenta los smokes y
   sus requisitos.
 
 Al cambiar este repo:
