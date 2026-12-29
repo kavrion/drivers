@@ -28,54 +28,62 @@ fuera de esta lista se considera no soportado salvo ampliación posterior.
 
 Requisitos comunes: firmware UEFI x86_64 con ACPI 2.0+ (MADT/MCFG/FADT),
 teclado/ratón USB HID o PS/2, pantalla con GOP/simple-framebuffer (el backend
-DRM simpledrm/GOP pertenece a `kernel`/`kernel-gfx`), TPM 2.0 opcional. La
+DRM simpledrm/GOP pertenece a `repos/services`/`repos/kernel`/`kernel-gfx`),
+TPM 2.0 opcional. La
 GPU acelerada Intel/AMD y NVIDIA propietaria quedan fuera de esta matriz: en
 hardware físico se usa GOP + llvmpipe; NVIDIA solo GOP/VFIO.
 
 ## Estado de los módulos de hardware en `kernel-drivers`
 
-Implementado y probado en host (con mocks) e integrado en `kernel` cuando se
-indica:
+Implementado y probado en host (con mocks) e integrado en
+`repos/services/src/`/la composición (`repos/kernel`) cuando se indica:
 
 - **PCI/PCIe:** ECAM desde MCFG (`pci/ecam.rs`), enumeración recursiva de
   buses/puentes/root ports con multifunction y cabeceras tipo 1
   (`pci/enumerate.rs`), BARs de 32/64 bits con reasignación y ventanas
   (`assign_bars`), MSI (`pci/msi.rs`) y MSI-X (`pci/msix.rs`), asignador de
   vectores, parser MADT de I/O APIC + overrides, `_PRT` de AML y programación
-  de entradas de redirección (`acpi/irq.rs`). En `kernel/src/acpi.rs`,
-  `PciAccess` (ECAM perezoso con fallback legacy) y `nvme`/`e1000e`/`xhci`/
-  `iommu` enumeran toda la jerarquía PCI; falta cablear INTx/IOAPIC en `kernel`
-  para dispositivos sin MSI-X/MSI.
+  de entradas de redirección (`acpi/irq.rs`). En
+  `repos/services/src/acpi.rs`, `PciAccess` (ECAM perezoso con fallback legacy)
+  y `nvme`/`e1000e`/`xhci`/`iommu` de `repos/services/src/` enumeran toda la
+  jerarquía PCI; falta cablear INTx/IOAPIC en servicios/composición para
+  dispositivos sin MSI-X/MSI.
 - **Almacenamiento:** AHCI/SATA con reset de puerto, IDENTIFY, read/write
   DMA EXT por PRDT y FLUSH CACHE EXT (`ahci/`) está integrado en
-  `kernel/src/ahci.rs` e `init.rs`: publica `/dev/sda` y `/dev/sdaN` con
-  lectura/escritura/flush; faltan varios puertos, NCQ y hotplug. El
+  `repos/services/src/ahci.rs` e `repos/kernel/src/init.rs` (composición):
+  publica `/dev/sda` y `/dev/sdaN` con lectura/escritura/flush; faltan varios
+  puertos, NCQ y hotplug. El
   controlador NVMe existente (MSI-X, PRP) sigue activo y el codec SGL
   (`nvme/sgl.rs`) existe, pero aún no se usa en la ruta viva. USB mass storage
   BOT + CDB SCSI (`usb/storage.rs`); el transporte xHCI multi-dispositivo/hub
-  queda pendiente en `kernel`.
+  queda pendiente en `repos/services`/composición.
 - **Entrada:** PS/2/i8042 (`i8042.rs`: inicialización, scancode set 1,
   ratón 3/4 bytes) está integrado como fallback en
-  `kernel-services/src/input/ps2.rs` (eventos neutrales; `abi-linux` publica evdev)
-  (`/dev/input/event0`); faltan extensiones del protocolo y hotplug. Hay parser
+  `repos/services/src/input/ps2.rs` (eventos neutrales; `repos/abi-linux`
+  publica evdev) (`/dev/input/event0`); faltan extensiones del protocolo y
+  hotplug. Hay parser
   completo de descriptores HID e informe HID para teclado/ratón/tableta/
   consumidor (`usb/hid.rs`), descriptores USB estándar (`usb/descriptors.rs`),
   hubs USB (`usb/hub.rs`) y HID boot existente en `xhci/hid.rs`.
-- **Red:** e1000e integrado en `kernel`; r8169 mínimo por polling (`r8169.rs`)
-  con adaptador `kernel` pendiente; tabla de identificación de NICs cableadas y
-  Wi-Fi (`nic.rs`); cargador de firmware neutral con `FirmwarePaths`
-  configurable, uevent y fallback sysfs (`firmware.rs`); el perfil Linux
-  instala las rutas `/lib/firmware` desde `abi-linux`. Adaptador VFS/sysfs
-  pendiente en `kernel`. CDC-ECM/NCM: descubrimiento de interfaces y peticiones de clase
-  (`usb/cdc.rs`); el datapath USB no está conectado a `kernel-net`.
+- **Red:** e1000e integrado en `repos/services/src/e1000e.rs` (con
+  `repos/services/src/net.rs` y la pila neutral `repos/net/src/stack.rs`);
+  r8169 mínimo por polling (`r8169.rs`) con adaptador en `repos/services`
+  pendiente; tabla de identificación de NICs cableadas y Wi-Fi (`nic.rs`);
+  cargador de firmware neutral con `FirmwarePaths` configurable, uevent y
+  fallback sysfs (`firmware.rs`); el perfil Linux instala las rutas
+  `/lib/firmware` desde `repos/abi-linux`. Adaptador VFS/sysfs pendiente en
+  `repos/services`. CDC-ECM/NCM: descubrimiento de interfaces y peticiones de
+  clase (`usb/cdc.rs`); el datapath USB no está conectado a `repos/net`
+  (paquete `kernel-net`).
 - **Audio/energía:** HDA con reset, CORB/RIRB, verbos, enumeración de
   codecs/DAC/pin y stream de reproducción PCM (`hda/`), con adaptador de audio
-  y `/dev/snd/*` pendientes en `kernel`; ACPI EC (`acpi/ec.rs`), FADT de
+  y `/dev/snd/*` pendientes en `repos/services`; ACPI EC (`acpi/ec.rs`), FADT de
   energía/PM1 y eventos power/sleep/RTC (`acpi/power.rs`),
   batería/AC/brillo/thermal/cpufreq/cpuidle/LID (`acpi/power.rs`) y alarmas RTC
-  (`rtc.rs`), con cableado de SCI/sysfs/input pendiente en `kernel`.
+  (`rtc.rs`), con cableado de SCI/sysfs/input pendiente en `repos/services`.
 - **ACPI/TPM/IOMMU:** parsers existentes, VT-d y TPM2 CRB integrados en
-  `kernel` (`iommu`/`tpm`).
+  `repos/services/src/{iommu.rs,tpm.rs}` (con `repos/kernel` como composición
+  fina).
 
 ## Política de hardware no soportado
 
@@ -98,30 +106,32 @@ indica:
    están listos). UAS, webcams UVC, I2C-HID/touchpads y gamepads no
    soportados.
 7. **Energía:** suspensión a RAM/disco, perfiles y cpufreq hardware real
-   quedan pendientes; los modelos están listos para el adaptador de `kernel`.
+   quedan pendientes; los modelos están listos para el adaptador de
+  `repos/services`.
 
-## Integración pendiente en `kernel`
+## Integración pendiente en servicios/composición
 
-Los siguientes puntos requieren cambios en `kernel/src/init.rs` o módulos de
-`kernel`:
+Los siguientes puntos requieren cambios en la composición
+(`repos/kernel/src/init.rs`) o en `repos/services/src/`:
 
 - **PCI/IRQ:** usar `crate::acpi::with_pci_config` (ya disponible) y, para
   dispositivos INTx sin MSI-X/MSI, programar el I/O APIC con `acpi::irq` +
   `MadtRouting` y registrar el vector; los drivers actuales usan MSI-X/MSI o
   polling.
-- **AHCI:** ya integrado en `kernel/src/ahci.rs` e `init.rs` con
+- **AHCI:** ya integrado en `repos/services/src/ahci.rs` e `repos/kernel/src/init.rs` con
   `/dev/sdaN` y read/write/flush; faltan varios puertos, NCQ y hotplug.
-- **HDA/ALSA:** adaptador `kernel` que asigne `HdaDma`, ejecute
+- **HDA/ALSA:** adaptador en `repos/services` que asigne `HdaDma`, ejecute
   `enumerate_codec` + `program_output_stream`, publique `/dev/snd/*`
   (control/pcmC0D0p) y nodos `/sys/class/sound`; PipeWire/ALSA los consume.
-- **PS/2:** ya integrado como fallback en `kernel/src/input/ps2.rs` con
-  teclado/ratón I8042 sobre eventos neutrales (evdev en `abi-linux`); faltan extensiones del protocolo y hotplug.
+- **PS/2:** ya integrado como fallback en `repos/services/src/input/ps2.rs`
+  con teclado/ratón I8042 sobre eventos neutrales (evdev en `repos/abi-linux`);
+  faltan extensiones del protocolo y hotplug.
 - **xHCI USB:** ampliar `XhciController` a slots/rings por dispositivo y
   hubs (`usb/hub.rs`), usar `usb/descriptors.rs`, `usb/hid.rs` (ratón/tableta)
   y `usb/storage.rs` + `usb/cdc.rs` para registro de bloque/red; hotplug vía
   `PORT_STATUS_CHANGE`.
 - **Firmware:** adaptador VFS que lea las raíces configuradas por perfil
-  (`FirmwarePaths`; Linux configura `/lib/firmware` desde `abi-linux`),
+  (`FirmwarePaths`; Linux configura `/lib/firmware` desde `repos/abi-linux`),
   `FirmwareLoader::request/complete`, uevent `KOBJECT_UEVENT` y atributos
   sysfs `/sys/class/firmware/<name>/{loading,data}`.
 - **r8169:** probe PCI con `PciEnumerator`, `NetDevice` sobre `R8169`,

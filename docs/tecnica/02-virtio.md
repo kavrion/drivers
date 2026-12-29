@@ -62,7 +62,7 @@ El tipo GPU tiene su propio documento: [`05-virtio-gpu.md`](05-virtio-gpu.md).
 
 ## 3. Protocolo virtio-net (`virtio::net`)
 
-Constantes y layouts que usa el driver legacy de `kernel/src/virtio_net.rs`:
+Constantes y layouts que usa el driver legacy de `repos/services/src/virtio_net.rs`:
 
 - IDs PCI: vendor `0x1AF4`, legacy `0x1000`, moderno `0x1041`, subtipo net
   `1`.
@@ -75,18 +75,19 @@ Constantes y layouts que usa el driver legacy de `kernel/src/virtio_net.rs`:
   device config; el driver lee dos dwords little-endian y conserva los seis
   bytes bajos.
 - Features: `F_MAC = 1 << 5`, `F_STATUS = 1 << 16` y
-  `F_MRG_RXBUF = 1 << 15`. El driver de `kernel` solo negocia `F_MAC`; el
-  header asume que no hay buffers fusionables.
+  `F_MRG_RXBUF = 1 << 15`. El driver de `repos/services/src/virtio_net.rs`
+  solo negocia `F_MAC`; el header asume que no hay buffers fusionables.
 - `PCI_SUBSYSTEM_ID = 1` identifica el tipo de dispositivo de red.
 
 Este módulo no toca hardware: no define colas, DMA ni transporte. Esas piezas
-están en el driver de `kernel` (colas RX/TX, `DmaBuffer` y polling) y en el
-transporte legacy de la sección 5.
+están en el driver de `repos/services/src/virtio_net.rs` (colas RX/TX,
+`DmaBuffer` y polling), en la pila neutral `repos/net/src/stack.rs` y en el
+transporte legacy de la sección 6.
 
 ## 4. Protocolo virtio-9p (`virtio::ninep`)
 
-Constantes que usa el driver legacy de `kernel/src/virtio_9p.rs`; el protocolo
-9P2000.L y el cliente viven en `kernel-fs/src/ninep.rs`:
+Constantes que usa el driver legacy de `repos/services/src/virtio_9p.rs`; el
+protocolo 9P2000.L y el cliente viven en `repos/fs/src/ninep.rs`:
 
 - IDs PCI: vendor `0x1AF4`, legacy `0x1009`, moderno `0x1049`, subtipo 9
   (`device_type::NINEP = 9`).
@@ -98,9 +99,10 @@ Constantes que usa el driver legacy de `kernel/src/virtio_9p.rs`; el protocolo
 - `MAX_TAG_BYTES = 256`: longitud máxima aceptada; el driver exige tag no
   vacío, UTF-8 y dentro del límite.
 
-Este módulo no define colas, DMA ni transporte. El driver de `kernel` negocia
-`F_MOUNT_TAG`, lee el tag y publica una cola split con dos descriptores
-(request/response); el cliente 9P monta el share en `/host` en modo lectura.
+Este módulo no define colas, DMA ni transporte. El driver de
+`repos/services/src/virtio_9p.rs` negocia `F_MOUNT_TAG`, lee el tag y publica
+una cola split con dos descriptores (request/response); el cliente 9P
+(`repos/fs/src/ninep.rs`) monta el share en `/host` en modo read-write.
 No hay constantes ni soporte de virtio-fs.
 
 ## 5. Protocolo virtio-input (`virtio_input`)
@@ -211,27 +213,28 @@ La ayuda del dispositivo muestra `event_idx=on`, `indirect_desc=on`,
 `disable-legacy = "on"`. El protocolo no depende de esas opciones: el
 transporte decide si usa event_idx, indirectos o anillos packed.
 
-### Límites y glue pendiente en `kernel`
+### Límites y glue en `repos/services/src/input/`
 
 Límites de este módulo: no hay dispositivos relativos/absolutos (los eventos
 `EV_REL`/`EV_ABS` se decodifican, pero no se interpretan), no hay cola 1/LEDs,
 no hay temporizador de repetición (solo se filtra o se deja pasar `REPEAT`) y
-no hay capa evdev de ioctls. El glue que falta en `kernel` es:
+no hay capa evdev de ioctls. El glue que consume este módulo vive fuera de este
+crate, en `repos/services/src/input/` y
+`repos/abi-linux/src/dispatch/io/input/`:
 
-1. Enumerar PCI (`1af4:1011`/`1052`), resetear, negociar `ACK|DRIVER`,
-   `F_REPEAT` opcional, `FEATURES_OK`, `DRIVER_OK`; crear la cola 0 con buffers
-   DMA de eventos y notificar.
-2. Implementar `EventQueue` sobre la split-ring: `next_buffer` copia el
-   `used_len` (múltiplo de 8) del descriptor y `recycle` lo devuelve a avail.
-   Implementar `EventSink` en un newtype local que envuelva
-   `kernel_gfx::input::EventQueue` (las reglas de orphan impiden hacerlo
-   directamente), llame a `set_who(device_index)` y `set_now(reloj)` y haga
-   `push` del `InputEvent` neutral.
-3. Exponer `/dev/input/event0` (char 13:64): `read` de `struct input_event` de
-   24 B, `poll(POLLIN)` y `EVIOCGNAME(256) = 0x81004506`,
-   `EVIOCGBIT(0, 4) = 0x80044520`,
-   `EVIOCGBIT(EV_KEY, 96) = 0x80604521`; el `copy_to_user`, el waitqueue y el
-   dispatch de ioctls no están en este crate.
+1. `repos/services/src/input/probe.rs` enumera PCI (`1af4:1052`), resetea,
+   negocia `ACK|DRIVER`, `F_REPEAT` opcional, `FEATURES_OK` y `DRIVER_OK`, y
+   crea la cola 0 con buffers DMA de eventos y notificación.
+2. `repos/services/src/input/queue.rs` y `clients.rs` implementan `EventQueue`
+   sobre la split-ring (`next_buffer` copia el `used_len` múltiplo de 8 y
+   `recycle` lo devuelve a avail) y `EventSink` sobre
+   `kernel_gfx::input::EventQueue`, con `set_who(device_index)`,
+   `set_now(reloj)` y `push` del `InputEvent` neutral.
+3. `repos/services/src/input.rs` y `repos/abi-linux/src/dispatch/io/input/`
+   exponen `/dev/input/eventN` (char 13:64+N): `read` de `struct input_event`
+   de 24 B, `poll(POLLIN)`, `EVIOCGNAME(256) = 0x81004506`,
+   `EVIOCGBIT(0, 4) = 0x80044520` y `EVIOCGBIT(EV_KEY, 96) = 0x80604521`,
+   además de la traducción de ioctls Linux a la superficie neutral.
 
 ## 6. Transporte virtio PCI legacy (`virtio_pci.rs`)
 
@@ -298,23 +301,28 @@ No implementa `VirtioDevice` porque las lecturas de registros toman `&mut self`
 (MMIO con efectos laterales), igual que el transporte legacy.
 
 Límites: una cola por llamada, polling, sin MSI-X, sin IOMMU, sin anillos packed
-y sin unmap automático. `probe` necesita un `MmioMapper` real implementado en
-`kernel` (ver §8). El device config no incluye reintentos por
-`config_generation`.
+y sin unmap automático. `probe` necesita un `MmioMapper` real; el adaptador de
+servicios está en `repos/services/src/mmio_mapper.rs` (ver §8). El device
+config no incluye reintentos por `config_generation`.
 
-## 8. Glue pendiente en `kernel`
+## 8. Integración del transporte en `repos/services`
 
-1. Implementar `unsafe impl kernel_core::mmio::MmioMapper` con
+El glue actual vive en `repos/services/src/`:
+
+1. `repos/services/src/mmio_mapper.rs` implementa `unsafe impl
+   kernel_core::mmio::MmioMapper` con
    `with_frames(|frames| { let mut builder =
    PageTableBuilder::with_root(IdentityPageMemory, frames, root)?; ... })`, donde
-   `root` sale de `Frame::from_number(cpu::read_cr3() >> 12)`. Elegir una
+   `root` sale de `Frame::from_number(cpu::read_cr3() >> 12)`. Elige una
    ventana virtual de kernel reservada (por ejemplo
-   `0xffff_a000_0000_0000`), mapear página a página con
+   `0xffff_a000_0000_0000`), mapea página a página con
    `READ|WRITE|CACHE_DISABLE` y `flush_tlb_range`.
-2. Reservar `DmaBuffer` contiguos (descriptores, avail, used y buffers de
-   request) con `with_frames`, respetar `QueueLayout` y publicar `VirtioQueue`
+2. `repos/services/src/virtio_blk.rs`, `virtio_rng.rs` y `virtio_modern.rs`
+   reservan `DmaBuffer` contiguos (descriptores, avail, used y buffers de
+   request) con `with_frames`, respetan `QueueLayout` y publican `VirtioQueue`
    con `phys() + offset`.
-3. Enumerar PCI con `LegacyPciConfig`/ECAM, filtrar `1af4:1040..=107f` y llamar
-   a `ModernVirtioPci::probe`; después `reset`, `ACK|DRIVER`,
-   `negotiate_features(VERSION_1, true)`, `setup_queue`, `DRIVER_OK` y polling
-   de `read_isr`/used ring. Sin MSI-X ni IOMMU.
+3. `repos/services/src/virtio_modern.rs` (`open`) y `repos/services/src/pci.rs`
+   enumeran PCI con `LegacyPciConfig`/ECAM, filtran `1af4:1040..=107f` y llaman
+   a `ModernVirtioPci::probe`/`from_capabilities`; después `reset`,
+   `ACK|DRIVER`, `negotiate_features(VERSION_1, true)`, `setup_queue`,
+   `DRIVER_OK` y polling de `read_isr`/used ring. Sin MSI-X ni IOMMU.

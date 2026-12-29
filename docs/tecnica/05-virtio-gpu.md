@@ -3,8 +3,10 @@
 Volver al [índice](../tecnica.md).
 
 **Estado:** F4.1 M2 implementado en `src/virtio_gpu/`; capa de protocolo,
-codec, bookkeeping y driver de polling listos para el transporte virtio-pci
-moderno. Sin MMIO, DMA ni `unsafe` en este módulo.
+codec, bookkeeping y driver de polling; el transporte virtio-pci moderno se
+conecta desde `repos/services/src/virtio_gpu.rs` y el backend DRM desde
+`repos/services/src/drm/virtio.rs`, con `/dev/dri` en `repos/abi-linux`. Sin
+MMIO, DMA ni `unsafe` en este módulo.
 
 ## 1. Alcance y capa
 
@@ -16,7 +18,7 @@ otro módulo; aquí solo hay bytes little-endian, tablas fijas y una máquina de
 estados síncrona.
 
 ```text
-kernel-gfx / kernel
+kernel-gfx / repos/services (DRM, transporte)
         │  ResourceSpec, MemEntry, GpuCommand
         ▼
 VirtioGpu2D<GpuQueue> ──► ResourceTable (8 recursos, 16 scanouts)
@@ -24,7 +26,7 @@ VirtioGpu2D<GpuQueue> ──► ResourceTable (8 recursos, 16 scanouts)
         ▼
 GpuQueue::submit / poll_used
         │
-        ├── transporte virtio-pci moderno (kernel)
+        ├── transporte virtio-pci moderno (repos/services/src/virtio_gpu.rs)
         └── MockGpu (host tests)
 ```
 
@@ -197,7 +199,7 @@ driver; no se reutiliza un mando cuyo resultado es desconocido.
 - `MockFault::{ResponseType, UsedLenDelta, WrongFence, NoCompletion}`.
 
 Se usa en los tests de `device` y `codec`; también puede adaptarse desde
-`kernel-tests` para ejercitar el driver sin QEMU.
+`repos/tests` (`kernel-tests`) para ejercitar el driver sin QEMU.
 
 ## 7. API pública
 
@@ -258,8 +260,8 @@ La correspondencia natural es:
 - cierre de handle → `destroy_resource`.
 
 Los ioctls DRM, el nodo `/dev/dri` y la exposición de `kernel-gfx` pertenecen
-a `kernel`/`kernel-gfx`; este módulo solo aporta el contrato y el driver de la
-cola de control.
+a `repos/services/src/drm/`, `repos/abi-linux` y `kernel-gfx`; este módulo solo
+aporta el contrato y el driver de la cola de control.
 
 ## 10. Verificación
 

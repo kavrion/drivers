@@ -215,7 +215,7 @@ sin validar.
 `AcpiTables::parse(rsdp_bytes, reader)` (o `from_rsdp`) elige XSDT si el RSDP
 lo ofrece y, si no, RSDT. `reader` es un closure `Fn(u64) -> Option<&[u8]>` que
 devuelve la imagen completa de una tabla física; en host se usa un mapa de
-buffers sintéticos y en `kernel` será `read_table`.
+buffers sintéticos y en `repos/services/src/acpi.rs` es `read_table`.
 
 Valida la cabecera del root (firma XSDT/RSDT, longitud, checksum), exige que el
 payload sea un número entero de entradas de 4 u 8 bytes, limita el root a
@@ -286,15 +286,18 @@ siguiente paso de F5/hardware.
 
 ### Límites AML
 
-`DSDT` y `SSDT` solo se localizan y se validan como tablas. No hay intérprete
-AML, evaluador de `_OSI`, resolución de `_CRS` ni ejecución de métodos. Si hace
-falta AML, se extrae a `libs/acpi-aml/`; este crate no lo incorpora.
+`DSDT` y `SSDT` se localizan y validan como tablas; además, el módulo
+`repos/drivers/src/acpi/aml.rs` aporta un intérprete AML mínimo (`AmlMachine`)
+que cubre `\_S5`, `_CRS`, `_PRT` y `_DSM` con evaluador acotado. Faltan el
+evaluador de `_OSI` completo, Embedded Controller/power resources y la
+ampliación a `_PRT` completo; si el intérprete crece, se extrae a
+`libs/acpi-aml/` según el estándar.
 
-### Plan de integración en `kernel`
+### Integración en servicios y composición
 
-`kernel/src/init.rs` ya recorre el root a mano para MADT/MCFG/FADT. La
-integración pendiente (otro cambio, fuera de este repo) sustituye ese
-recorrido por:
+La composición (`repos/kernel/src/init.rs`) llama a `crate::acpi::probe(rsdp)` y
+consume el inventario; `repos/services/src/acpi.rs` recorre el root con
+`AcpiTables::parse`:
 
 ```rust
 let tables = acpi::AcpiTables::parse(rsdp_bytes, |addr| {
@@ -305,9 +308,11 @@ let units = tables.dmar.as_ref().map_or(0, acpi::Dmar::drhd_count);
 ```
 
 `read_table` devuelve `&'static [u8]`, así que el closure satisface el lifetime
-de `AcpiTables`. El log propuesto es `kernel: iommu dmar units=N`, con `N` =
+de `AcpiTables`. El log emitido es `kernel: iommu dmar units=N`, con `N` =
 número de DRHD (unidades de hardware); `unit_count()` incluye además RMRR/ATSR.
 El smoke usa `-machine q35` y añade `-device intel-iommu`; QEMU publica un DMAR
-con host address width y uno o más DRHD. El siguiente paso tras este
-descubrimiento es mapear `register_base`, habilitar translation y crear
-context tables (F5), que no forman parte de este parser.
+con host address width y uno o más DRHD. El parser DMAR vive en
+`repos/drivers/src/acpi/dmar.rs`; el mapeo de `register_base`, translation,
+context tables y fault records están implementados en
+`repos/drivers/src/vtd.rs` y `repos/services/src/iommu.rs` (con ATS y
+aislamiento DMA estricto pendientes).

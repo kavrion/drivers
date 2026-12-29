@@ -114,38 +114,45 @@ polling), el bloque virtio-input (codec LE, config, features, polling, sink y
 mock) y la base TPM2 (transporte MMIO seguro, CRB por polling con deadline,
 stub TIS honesto y codecs big-endian de Startup, GetCapability, PCR_Read y
 PCR_Extend SHA-256). Los drivers reales de virtio-net y virtio-9p y sus tests
-de layout viven en `kernel`; el adaptador `NetDevice` de e1000e, la enumeración
-PCI, el bus master y el smoke QEMU están integrados en `kernel`/`kernel-tests`
-(`src/e1000e.rs`, `src/net.rs`, `qemu/e1000e-smoke.py`). La integración F5
-corrigió `STATUS.LU` (bit 1) y la base `TDBAL0/TDBAH0` (`dma.phys + 0x100`). La
-integración de `VirtioGpu2D` con el transporte moderno, el backing DMA y
-`/dev/dri`, y el glue de virtio-input (split-ring, DMA, `/dev/input/event0`,
-`read`/`poll`/`EVIOCGNAME`/`EVIOCGBIT`) viven en `kernel-services/src/input/` y `abi-linux/src/dispatch/io/input/`; AHCI y
-PS/2/i8042 ya están integrados como fallback en `kernel` (`src/ahci.rs`,
-`src/input/ps2.rs`).
+de layout viven en `repos/services/src/{virtio_net.rs,virtio_9p.rs}` (con la
+pila neutral `repos/net/src/stack.rs` y el cliente 9P en
+`repos/fs/src/ninep.rs`); el adaptador `NetDevice` de e1000e, la enumeración
+PCI, el bus master y el smoke QEMU están integrados en
+`repos/services/src/` y `repos/kernel/src/init.rs`
+(`repos/services/src/e1000e.rs`, `repos/services/src/net.rs`,
+`repos/tests/qemu/e1000e-smoke.py`). La integración F5 corrigió `STATUS.LU`
+(bit 1) y la base `TDBAL0/TDBAH0` (`dma.phys + 0x100`). La integración de
+`VirtioGpu2D` con el transporte moderno, el backing DMA y `/dev/dri`
+(`repos/services/src/virtio_gpu.rs`, `repos/services/src/drm/virtio.rs`), y el
+glue de virtio-input (split-ring, DMA, `/dev/input/eventN`,
+`read`/`poll`/`EVIOCGNAME`/`EVIOCGBIT`) viven en
+`repos/services/src/input/` y `repos/abi-linux/src/dispatch/io/input/`; AHCI y
+PS/2/i8042 ya están integrados como fallback en
+`repos/services/src/{ahci.rs,input/ps2.rs}`.
 
 Pendiente:
 
-1. Cablear INTx/IOAPIC (`acpi/irq.rs`) en `kernel` para dispositivos sin
-   MSI/MSI-X; ECAM, enumeración, MSI y MSI-X ya están implementados.
+1. Cablear INTx/IOAPIC (`acpi/irq.rs`) en `repos/services`/composición para
+   dispositivos sin MSI/MSI-X; ECAM, enumeración, MSI y MSI-X ya están
+   implementados.
 2. Virtio-mmio, MSI-X/IOMMU y notificaciones con colas reales; integrar
    `LegacyVirtioPci` y `ModernVirtioPci` con `VirtioDevice`; virtio-fs sigue
-   pendiente. Los drivers reales de red/9p están en `kernel`.
+   pendiente. Los drivers reales de red/9p están en `repos/services/src/`.
 3. Virtio-input: cola 1/LEDs y timer de repeat; la cola 0, DMA, evdev
-   `/dev/input/event0` y los ioctls ya están integrados en `kernel`.
+   `/dev/input/eventN` y los ioctls ya están integrados en `repos/services`.
 4. NVMe: cablear el codec SGL en la ruta viva, varios namespaces, varios
    comandos en vuelo y liberación de DMA; controlador, MSI-X e IOMMU ya están.
 5. xHCI: hubs, varios dispositivos, hot-plug y liberación de DMA; el
    controlador y el teclado boot con MSI-X/IRQ ya están integrados.
 6. AHCI: varios puertos, NCQ y hotplug; PS/2: extensiones del protocolo y
    hotplug.
-7. HDA/firmware/r8169/energía: adaptadores en `kernel` (`/dev/snd/*`,
+7. HDA/firmware/r8169/energía: adaptadores en `repos/services` (`/dev/snd/*`,
    `/lib/firmware`+sysfs, probe PCI/`NetDevice`, SCI/sysfs/input).
 8. VT-d: ATS/PRI, aislamiento DMA estricto y RMRR efectivo; el passthrough,
    interrupt remapping, dominios por BDF y fault records ya están activos.
 9. TPM2: TIS (start method 6), TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log`,
    sellado/atestación; CRB, PCR 16 y `/dev/tpm0` ya están integrados.
-10. ACPICA o ampliación del intérprete AML (`_PRT` completo, Embedded
-    Controller, power resources).
+10. Ampliación del intérprete AML (`_PRT` completo, Embedded Controller, power
+    resources) o ACPICA.
 11. Fuzzing de descriptores/rings, pruebas QEMU adicionales de virtio/NVMe/
     xHCI/e1000e/TPM y validación en hardware físico.

@@ -7,19 +7,21 @@ ACPI) y [tecnica/05-virtio-gpu.md](tecnica/05-virtio-gpu.md) (virtio-gpu).
 
 ## Propósito
 
-`kernel-drivers` contiene el vocabulario y los esqueletos de los drivers de
-hardware de kernel: modelo de bus/dispositivo/driver, PCI/PCIe, virtio,
-virtio-gpu, virtio-input, NVMe, xHCI y ACPI. El objetivo de esta fase es fijar contratos seguros y layouts
-ABI verificables sobre los que construir los drivers reales, sin `unsafe` ni
-crates externos.
+`kernel-drivers` contiene los contratos, codecs y controladores
+host-testeables de los drivers de hardware de kernel: modelo de
+bus/dispositivo/driver, PCI/PCIe, virtio, virtio-gpu, virtio-input, NVMe,
+xHCI, ACPI, VT-d y TPM2. El objetivo es fijar contratos seguros y layouts ABI
+verificables sobre los que `repos/services` y la composición construyen los
+drivers reales, sin `unsafe` ni crates externos.
 
 ## Capa
 
-Segunda capa de servicios. Depende solo de `kernel-core` y usa los errores
-neutrales `KernelError`/`KernelResult` (alias de `KvError`/`KvResult` desde
-`kavrion-abi`), sin `errno` Linux. No contiene `unsafe`: MMIO, DMA, port I/O e
-interrupciones quedan detrás de contratos seguros en `kernel-core`/`arch`.
-`kernel` es quien compone y arranca los drivers.
+Segunda capa de servicios. Depende de `kernel-core` y del vocabulario neutral
+`kernel-gfx::input`, y usa los errores neutrales `KernelError`/`KernelResult`
+(alias de `KvError`/`KvResult` desde `kavrion-abi`), sin `errno` Linux. No
+contiene `unsafe`: MMIO, DMA, port I/O e interrupciones quedan detrás de
+contratos seguros en `kernel-core`/`arch`. `repos/services/src/` integra y
+arranca los drivers reales y `repos/kernel` es la composición fina.
 
 ## Dependencias
 
@@ -27,7 +29,7 @@ interrupciones quedan detrás de contratos seguros en `kernel-core`/`arch`.
 kernel-drivers -> kernel-core, kernel-gfx (solo vocabulario neutral de entrada)
 ```
 
-Sin crates externos ni dependencia de `kernel-abi`, `abi-linux` o
+Sin crates externos ni dependencia de `kernel-abi`, `repos/abi-linux` o
 `abi-native`. `no_std` fuera de tests; no se necesita `alloc`.
 
 ## Workspace

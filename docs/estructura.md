@@ -185,8 +185,8 @@ Los módulos de protocolo (`nvme`, `e1000e`, `xhci`, `acpi`, `tpm2`) no dependen
 entre sí ni de `virtio`; dentro de `tpm2` la dirección es `crb -> commands ->
 transport`, sin ciclos. `virtio_pci` es la única pieza que depende de otro módulo de
 protocolo (`virtio`), además de `driver`. `e1000e` no depende de `kernel-net`:
-el adaptador `NetDevice` se compone en `kernel`. `lib.rs` solo declara y
-re-exporta.
+el adaptador `NetDevice` se compone en `repos/services/src/e1000e.rs` sobre la
+pila neutral `repos/net/src/stack.rs`. `lib.rs` solo declara y re-exporta.
 Todos los módulos usan `kernel-core` para `KernelError`/`KernelResult`; el mapa
 solo detalla las dependencias estructurales.
 
@@ -215,8 +215,9 @@ solo detalla las dependencias estructurales.
 - **Virtio**: añade constantes y structs del dispositivo en un submódulo
   `virtio::<dispositivo>` (como `virtio::blk`/`virtio::net`/`virtio::ninep`),
   con `#[repr(C)]` y tests de tamaño/offset. La geometría común se queda en
-  `virtio.rs`; el driver real y sus colas viven en `kernel`. Para 9p, el
-  protocolo 9P2000.L y el cliente están en `kernel-fs/src/ninep.rs`; aquí solo
+  `virtio.rs`; el driver real y sus colas viven en `repos/services/src/`. Para
+  9p, el protocolo 9P2000.L y el cliente están en `repos/fs/src/ninep.rs`;
+  aquí solo
   van los IDs, features y offsets del device config. virtio-input tiene módulo
   propio `virtio_input/` porque incluye codec, config, estado y mock.
 - **NVMe/xHCI**: añade comandos, TRB o estructuras en el módulo existente con
@@ -249,7 +250,8 @@ solo detalla las dependencias estructurales.
   self-clear de reset y los writebacks de los descriptores en el mock.
 - ACPI: construye imágenes sintéticas con checksum válido y casos corruptos,
   como en `acpi.rs`.
-- E2E y hardware: en `kernel-tests` (QEMU/OVMF), no en este repo.
+- E2E y hardware: en `repos/tests` (`kernel-tests`, QEMU/OVMF), no en este
+  repo.
 - No crees un directorio `tests/` en este repo.
 
 ## 5. Tests actuales
@@ -294,13 +296,14 @@ cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warn
 - `unwrap`/`expect`/`todo!`/`unimplemented!` fuera de tests; usa
   `KernelResult`, `TpmError`, `VirtioError` y errores tipados.
 - Mapeo MMIO/nodos TPM2 (adaptador `TpmTransport` sobre `MmioMapper`, mapeo de
-  la ventana CRB, `/dev/tpm0`): pertenece al TCB de `kernel` y ya vive en
-  `kernel/src/tpm.rs`; aquí solo están el contrato seguro y la máquina de
+  la ventana CRB, `/dev/tpm0`): pertenece a `repos/services/src/tpm.rs` y al
+  TCB; aquí solo están el contrato seguro y la máquina de
   estados testeable con mock (TIS real sigue diferido).
 - Programación directa de registros, doorbells, PRP/SGL o IRQ handlers: eso
   pertenece al driver real y a `kernel-core`/`arch`.
 - Composición de drivers, orden de arranque, política de dispositivos y
-  exposición en `/sys`: eso vive en `kernel`.
+  exposición en `/sys`: eso vive en `repos/services` y `repos/kernel`
+  (composición), no en este crate.
 - Semántica de filesystem, procesos, scheduler o red.
 - Un intérprete AML dentro de `acpi.rs`: si hace falta, se extrae a
   `libs/acpi-aml/` según el estándar 19 §2.3.
@@ -339,8 +342,8 @@ Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`:
 | `acpi::power` | `src/acpi/power.rs` | Campos de energía del FADT, PM1 status/enable/SCI, batería, AC, brillo, thermal, cpufreq, cpuidle y LID. |
 | `ahci` | `src/ahci/{mod,regs,controller,tests}.rs` | Controlador AHCI/SATA por polling: reset, IDENTIFY, READ/WRITE DMA EXT, PRDT y FLUSH CACHE EXT. |
 | `i8042` | `src/i8042.rs` | Controlador PS/2, scancode set 1, teclado y ratón 3/4 bytes con códigos neutrales. |
-| `input` | `src/input.rs` | Tablas neutrales HID→código (`kernel_gfx::input`), consumidores, botones/ejes/hat y bitmap de teclas; sin constantes ni tablas evdev Linux (viven en `abi-linux/src/dispatch/io/input/`). |
-| `firmware` | `src/firmware.rs`, `src/firmware/{paths,tests}.rs` | Cargador de firmware neutral: validación, `FirmwarePaths` inyectable (default neutral sin raíces ni `/lib/firmware`), uevent, sysfs fallback, estados y timeouts; `abi-linux` instala la política Linux `/lib/firmware`/updates/sysfs. |
+| `input` | `src/input.rs` | Tablas neutrales HID→código (`kernel_gfx::input`), consumidores, botones/ejes/hat y bitmap de teclas; sin constantes ni tablas evdev Linux (viven en `repos/abi-linux/src/dispatch/io/input/`). |
+| `firmware` | `src/firmware.rs`, `src/firmware/{paths,tests}.rs` | Cargador de firmware neutral: validación, `FirmwarePaths` inyectable (default neutral sin raíces ni `/lib/firmware`),   uevent, sysfs fallback, estados y timeouts; `repos/abi-linux` instala la política Linux `/lib/firmware`/updates/sysfs. |
 | `usb` | `src/usb/{mod,descriptors,hid,storage,hub,cdc}.rs` | Descriptores USB, parser/decoder HID neutral, BOT/SCSI, hubs y CDC-ECM/NCM. |
 | `hda` | `src/hda/{mod,regs,codec,controller,tests}.rs` | Controlador HDA: CORB/RIRB, verbos, enumeración de codecs y stream PCM de salida. |
 | `r8169` | `src/r8169.rs` | NIC Realtek RTL8168/8111 mínima por polling con anillos TX/RX. |

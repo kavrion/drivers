@@ -5,21 +5,24 @@ Volver al [índice](../tecnica.md).
 ## 1. Propósito y alcance
 
 `kernel-drivers` fija los contratos y las estructuras de datos de los drivers de
-hardware de kernel. No programa todavía MMIO ni DMA: define el modelo de
-dispositivo, las direcciones PCI, la geometría de las virtqueues, el ABI de
-comandos NVMe, los TRB de xHCI y la validación de tablas ACPI.
+hardware de kernel. Los controladores concretos (NVMe, e1000e, xHCI, virtio,
+VT-d) trabajan sobre traits seguros de MMIO/DMA (`MmioAccess`, `NvmeDma`,
+`e1000e::Dma`, `XhciDma`), no programan registros directamente: define el
+modelo de dispositivo, las direcciones PCI, la geometría de las virtqueues, el
+ABI de comandos NVMe, los TRB de xHCI y la validación de tablas ACPI.
 
-El alcance de esta fase es:
+El alcance de esta crate es:
 
-- APIs seguras y tipadas para que `kernel` componga drivers;
+- APIs seguras y tipadas para que `repos/services` y `repos/kernel` compongan
+  drivers;
 - layouts `repr(C)` con tamaños/offsets verificados por tests;
 - errores tipados (`KernelError`, `VirtioError`) sin `unwrap`, `expect`,
   `todo!` ni `unimplemented!` en código de kernel;
 - cero `unsafe`, cero crates externos y cero `alloc` fuera de tests.
 
 Quedan fuera de esta crate la implementación de MMIO, DMA, interrupciones y
-los transportes concretos. Esas piezas viven en `kernel-core`/`arch` y en el
-driver de cada dispositivo.
+los transportes concretos. Esas piezas viven en `kernel-core`/`arch` y en
+`repos/services/src/`.
 
 ## 2. Capa y dependencias
 
@@ -29,8 +32,9 @@ kernel-drivers -> kernel-core, kernel-gfx (vocabulario neutral de entrada)
 
 `kernel-drivers` es una capa de servicios de hardware. No depende de `kernel-fs`,
 `kernel-net`, `kernel-abi`, `kavrion-abi`, `abi-linux` ni `abi-native`; de
-`kernel-gfx` solo usa el vocabulario de entrada neutral (`input`). Es `kernel`
-quien compone los drivers. No hay ciclos. Los errores son neutrales
+`kernel-gfx` solo usa el vocabulario de entrada neutral (`input`). Son
+`repos/services` y la composición (`repos/kernel`) quienes cablean los drivers.
+No hay ciclos. Los errores son neutrales
 (`KernelError`/`KernelResult`, alias de `KvError`/`KvResult`) y no se usa
 `errno` Linux.
 

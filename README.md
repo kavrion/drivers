@@ -8,17 +8,19 @@ Estado: modelo de dispositivo y PCI legacy implementados; virtio sobre
 transporte PCI legacy y moderno; **controlador NVMe real por polling** (BAR0,
 admin/I/O queues, Identify, PRP, read/write/flush) listo para QEMU/OVMF;
 **controlador e1000e/82574L por polling** (reset, MAC, rings legacy de 16 B,
-TX/RX, link) host-testeable y listo para el adaptador `NetDevice`;
+TX/RX, link) host-testeable e integrado mediante el adaptador `NetDevice` en
+`repos/services/src/e1000e.rs`;
 **controlador xHCI real por polling** (reset, command/event rings, ERST,
 DCBAA/scratchpads, slots, contextos, puertos, transferencias de control y
 teclado boot HID) listo para `qemu-xhci`/`usb-kbd`; parsers DMAR (VT-d) y TPM2,
-descubrimiento ACPI XSDT/RSDT y base TPM2 CRB host-testeables; el kernel añade
-MSI-X/IRQ e IOMMU a NVMe/e1000e/xHCI, integra `kernel/src/tpm.rs` (ACPI TPM2,
-PCR 16, `/dev/tpm0`), la entrada HID/virtio/PS2 traduce a códigos neutrales
-(`kernel_gfx::input`) y el cargador de firmware expone `FirmwarePaths` neutral
-inyectable (default sin `/lib/firmware`; la política Linux la instala
-`abi-linux`). La suite de host suma **404 tests**. El DMA real de
-NVMe/e1000e se asigna en el kernel; `kernel-drivers` (repositorio `repos/drivers`)
+descubrimiento ACPI XSDT/RSDT y base TPM2 CRB host-testeables; los servicios
+(`repos/services/src/`, con `repos/kernel` como composición fina) añaden
+MSI-X/IRQ e IOMMU a NVMe/e1000e/xHCI, integran `repos/services/src/tpm.rs`
+(ACPI TPM2, PCR 16, `/dev/tpm0`), la entrada HID/virtio/PS2 se traduce a
+códigos neutrales (`kernel_gfx::input`) y el cargador de firmware expone
+`FirmwarePaths` neutral inyectable (default sin `/lib/firmware`; la política
+Linux la instala `repos/abi-linux`). La suite de host suma **404 tests**. El DMA real
+de NVMe/e1000e se asigna en `repos/services/src/`; `kernel-drivers` (repositorio `repos/drivers`)
 depende solo de `kernel-core`, usa errores neutrales (`KernelError`/`KernelResult`,
 alias de `KvError`/`KvResult`, sin `errno` Linux) y sigue sin `unsafe` y sin
 crates externos. La matriz mínima de equipos, la política de no soportados y el
@@ -41,7 +43,7 @@ estado de integración de hardware están en [`docs/hardware-soportado.md`](docs
 | [`docs/tecnica/04-errores-tests-estado.md`](docs/tecnica/04-errores-tests-estado.md) | Errores, tests, estado y próximos pasos. |
 | [`docs/tecnica/05-virtio-gpu.md`](docs/tecnica/05-virtio-gpu.md) | Protocolo virtio-gpu 2D, codec, recursos, driver de polling, mock, límites e integración con el transporte, el DMA y `/dev/dri`. |
 | [`docs/tecnica/06-e1000e.md`](docs/tecnica/06-e1000e.md) | Intel 82574L: registros, reset, MAC, rings legacy, layout DMA, ownership, errores, límites e integración. |
-| [`docs/tecnica/07-tpm2.md`](docs/tecnica/07-tpm2.md) | TPM 2.0: ACPI `TPM2`, CRB por polling, codecs, integración en `kernel/src/tpm.rs` y límites. |
+| [`docs/tecnica/07-tpm2.md`](docs/tecnica/07-tpm2.md) | TPM 2.0: ACPI `TPM2`, CRB por polling, codecs, integración en `repos/services/src/tpm.rs` y límites. |
 | [`docs/estructura.md`](docs/estructura.md) | Árbol de `src/`, responsabilidades, tests y límites. |
 
 Portal de documentación: [`docs/README.md`](docs/README.md) (portal, propósito, estado y por dónde empezar).
