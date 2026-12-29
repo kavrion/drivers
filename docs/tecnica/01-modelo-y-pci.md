@@ -24,14 +24,15 @@ driver de cada dispositivo.
 ## 2. Capa y dependencias
 
 ```text
-kernel-drivers -> kernel-core
+kernel-drivers -> kernel-core, kernel-gfx (vocabulario neutral de entrada)
 ```
 
 `kernel-drivers` es una capa de servicios de hardware. No depende de `kernel-fs`,
-`kernel-net`, `kernel-gfx`, `kernel-abi`, `kavrion-abi`, `abi-linux` ni
-`abi-native`; es `kernel` quien compone los drivers. No hay ciclos. Los
-errores son neutrales (`KernelError`/`KernelResult`, alias de
-`KvError`/`KvResult`) y no se usa `errno` Linux.
+`kernel-net`, `kernel-abi`, `kavrion-abi`, `abi-linux` ni `abi-native`; de
+`kernel-gfx` solo usa el vocabulario de entrada neutral (`input`). Es `kernel`
+quien compone los drivers. No hay ciclos. Los errores son neutrales
+(`KernelError`/`KernelResult`, alias de `KvError`/`KvResult`) y no se usa
+`errno` Linux.
 
 La crate usa `#![cfg_attr(not(test), no_std)]` y `#![forbid(unsafe_code)]`.
 Los tests de host usan `std` a través de `cfg(test)`.

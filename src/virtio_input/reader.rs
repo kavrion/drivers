@@ -46,7 +46,7 @@ pub fn read_id_serial<R: ConfigReader + ?Sized>(
     read_checked(reader, config::ID_SERIAL, 0, out)
 }
 
-/// Read the `EV_BITS` bitmap for one evdev type.
+/// Read the `EV_BITS` capability bitmap for one neutral event type.
 pub fn read_ev_bits<R: ConfigReader + ?Sized>(
     reader: &mut R,
     event_type: u16,
@@ -96,7 +96,7 @@ pub fn read_abs_info<R: ConfigReader + ?Sized>(
     VirtioInputAbsInfo::decode(&bytes)
 }
 
-/// Test one bit in an evdev bitmap.
+/// Test one bit in a capability bitmap.
 pub fn bitmap_supports(bitmap: &[u8], bit: u16) -> bool {
     let index = usize::from(bit / 8);
     let mask = 1u8 << (bit % 8);

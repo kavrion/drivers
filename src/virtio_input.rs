@@ -3,7 +3,7 @@
 //! The module models the wire protocol, feature negotiation, configuration
 //! selectors and the event queue contract. It does not touch MMIO, port I/O or
 //! DMA: the transport provides completed event buffers through [`EventQueue`]
-//! and receives decoded evdev events through [`EventSink`].
+//! and receives decoded neutral [`InputEvent`] values through [`EventSink`].
 //!
 //! Transports:
 //! - **Modern virtio-pci** (`1af4:1052`, common/notify/device capabilities):
@@ -18,7 +18,7 @@
 //!
 //! Queue 0 delivers device-to-driver events (`virtio_input_event`, 8 bytes
 //! each). Queue 1 carries status/LED output and is not implemented. No
-//! relation/absolute device semantics, LED handling, repeat timer or evdev
+//! relation/absolute device semantics, LED handling, repeat timer or userspace
 //! ioctl layer live here.
 //!
 //! Layout: [`wire`] owns the event and configuration payload codec, [`config`]
@@ -28,6 +28,7 @@
 use core::fmt;
 
 use kernel_core::KernelError;
+use kernel_gfx::input::{EventType, InputEvent};
 
 pub mod device;
 pub mod mock;
@@ -100,37 +101,29 @@ pub mod config {
     pub const ABS_INFO_BYTES: usize = 20;
 }
 
-/// evdev types and values used by virtio-input.
-pub mod ev {
-    pub const SYN: u16 = 0x00;
-    pub const KEY: u16 = 0x01;
-    pub const REL: u16 = 0x02;
-    pub const ABS: u16 = 0x03;
-    pub const MSC: u16 = 0x04;
-    pub const SW: u16 = 0x05;
-    pub const LED: u16 = 0x11;
-    pub const REP: u16 = 0x14;
-
-    pub const MAX_TYPE: u16 = 0x1f;
-    pub const MAX_CODE: u16 = 0x2ff;
-
-    pub const SYN_REPORT: u16 = 0;
-    pub const SYN_CONFIG: u16 = 1;
-    pub const SYN_MT_REPORT: u16 = 2;
-    pub const SYN_DROPPED: u16 = 3;
-    pub const MAX_SYN_CODE: u16 = 3;
-
-    pub const KEY_RELEASE: i32 = 0;
-    pub const KEY_PRESS: i32 = 1;
-    pub const KEY_REPEAT: i32 = 2;
-
-    pub const MAX_KEY_CODE: u16 = 0x2ff;
-    pub const MAX_REL_CODE: u16 = 0x0f;
-    pub const MAX_ABS_CODE: u16 = 0x3f;
-    pub const MAX_MSC_CODE: u16 = 0x07;
-    pub const MAX_SW_CODE: u16 = 0x10;
-    pub const MAX_LED_CODE: u16 = 0x0f;
-}
+/// Protocol bounds for wire event types, codes and values.
+///
+/// The virtio-input wire format uses the hardware input type selectors and
+/// code ranges exposed by the neutral `kernel_gfx::input` model. These bounds
+/// only validate untrusted device data; no Linux userspace UAPI constants live
+/// here.
+pub const MAX_EVENT_TYPE: u16 = 0x1f;
+/// Largest key/button code accepted from a device.
+pub const MAX_KEY_CODE: u16 = 0x2ff;
+/// Largest relative-axis code accepted from a device.
+pub const MAX_REL_CODE: u16 = 0x0f;
+/// Largest absolute-axis code accepted from a device.
+pub const MAX_ABS_CODE: u16 = 0x3f;
+/// Largest misc code accepted from a device.
+pub const MAX_MSC_CODE: u16 = 0x07;
+/// Largest switch code accepted from a device.
+pub const MAX_SW_CODE: u16 = 0x10;
+/// Largest LED code accepted from a device.
+pub const MAX_LED_CODE: u16 = 0x0f;
+/// Largest synchronization code accepted from a device.
+pub const MAX_SYN_CODE: u16 = 0x03;
+/// Largest generic code accepted for unknown event types.
+pub const MAX_CODE: u16 = 0x2ff;
 
 /// Typed protocol, configuration and state-machine errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,9 +140,9 @@ pub enum VirtioInputError {
     FeaturesRejected,
     /// Fewer than [`EVENT_SIZE`] bytes were supplied.
     TruncatedEvent { length: usize, minimum: usize },
-    /// The device produced an out-of-range evdev event.
+    /// The device produced an out-of-range input event.
     MalformedEvent { type_: u16, code: u16, value: i32 },
-    /// The type is above `EV_MAX`.
+    /// The type is above [`MAX_EVENT_TYPE`].
     InvalidEventType { type_: u16 },
     /// The used length is not a multiple of [`EVENT_SIZE`].
     TruncatedBuffer { length: usize, event_size: usize },

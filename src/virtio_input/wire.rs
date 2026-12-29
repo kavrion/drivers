@@ -1,6 +1,7 @@
 //! Little-endian `virtio_input_event` and configuration payload codecs.
 
 use super::*;
+use kernel_gfx::input::{EventType, abs, key_state};
 
 /// Decoded `virtio_input_event` (type/code/value little-endian on the wire).
 #[repr(C)]
@@ -53,20 +54,29 @@ impl VirtioInputEvent {
         bytes
     }
 
-    /// Validate evdev type/code/value bounds.
+    /// Convert this wire event into the neutral input model.
+    pub const fn to_input(self) -> InputEvent {
+        InputEvent::raw(self.type_, self.code, self.value)
+    }
+
+    /// Validate neutral event type/code/value bounds.
     pub fn validate(self) -> Result<(), VirtioInputError> {
-        if self.type_ > ev::MAX_TYPE {
+        if self.type_ > MAX_EVENT_TYPE {
             return Err(VirtioInputError::InvalidEventType { type_: self.type_ });
         }
-        let valid = match self.type_ {
-            ev::SYN => self.code <= ev::MAX_SYN_CODE && self.value == 0,
-            ev::KEY => self.code <= ev::MAX_KEY_CODE && (0..=2).contains(&self.value),
-            ev::REL => self.code <= ev::MAX_REL_CODE,
-            ev::ABS => self.code <= ev::MAX_ABS_CODE,
-            ev::MSC => self.code <= ev::MAX_MSC_CODE,
-            ev::SW => self.code <= ev::MAX_SW_CODE && (0..=1).contains(&self.value),
-            ev::LED => self.code <= ev::MAX_LED_CODE && (0..=1).contains(&self.value),
-            _ => self.code <= ev::MAX_CODE,
+        let kind = EventType::from_raw(self.type_, self.code);
+        let valid = match kind {
+            EventType::Syn => self.code <= MAX_SYN_CODE && self.value == 0,
+            EventType::Key | EventType::Button => {
+                self.code <= MAX_KEY_CODE
+                    && (key_state::RELEASE..=key_state::REPEAT).contains(&self.value)
+            }
+            EventType::Rel => self.code <= MAX_REL_CODE,
+            EventType::Abs => self.code <= abs::MAX,
+            EventType::Msc => self.code <= MAX_MSC_CODE,
+            EventType::Sw => self.code <= MAX_SW_CODE && (0..=1).contains(&self.value),
+            EventType::Led => self.code <= MAX_LED_CODE && (0..=1).contains(&self.value),
+            _ => self.code <= MAX_CODE,
         };
         if valid {
             Ok(())

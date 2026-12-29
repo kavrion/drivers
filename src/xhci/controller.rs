@@ -19,7 +19,7 @@
 //!    select the HID boot protocol and Configure Endpoint for the interrupt IN
 //!    endpoint;
 //! 5. poll the event ring and submit one Interrupt IN TRB at a time, decoding
-//!    eight-byte boot reports into evdev key edges.
+//!    eight-byte boot reports into neutral key events.
 //!
 //! Limits: polling with an optional MSI-X path ([`XhciController::enable_msix`]
 //! sets `IMAN.IE`; [`XhciController::poll_events`] always drains the event ring
@@ -35,14 +35,16 @@ use kernel_core::dma::DmaBuffer;
 use kernel_core::mem::{PAGE_SIZE, PhysAddr};
 use kernel_core::mmio::MmioAccess;
 use kernel_core::{KernelError, KernelResult};
+use kernel_gfx::input::{EventType, InputEvent, syn};
 
 use crate::pci::{
     BAR_COUNT, Bar, CAP_ID_MSIX, MsixCapability, MsixTable, PciAddress, PciConfig, find_capability,
     x86_msi_address, x86_msi_data,
 };
 
-use super::hid::{self, BootKeyboard, KEY_BITMAP_BYTES, REPORT_BYTES, ReportEdges};
+use super::hid::{self, BootKeyboard, REPORT_BYTES, ReportEdges};
 use super::{Trb, TrbRing, completion_code, trb_type};
+use crate::input::KEY_BITMAP_BYTES;
 
 /// Native page size used by every ring, context and the ERST.
 const PAGE: usize = PAGE_SIZE;
@@ -679,10 +681,10 @@ fn is_transfer_success(code: u8) -> bool {
     code == completion_code::SUCCESS || code == completion_code::SHORT_PACKET
 }
 
-/// Sink for decoded evdev key edges; the kernel adapter feeds the shared
+/// Sink for decoded neutral input events; the kernel adapter feeds the shared
 /// [`EventQueue`](kernel_gfx::input::EventQueue) and injects timestamps.
 pub trait HostEventSink {
-    fn push_event(&mut self, type_: u16, code: u16, value: i32) -> bool;
+    fn push_event(&mut self, event: InputEvent) -> bool;
 }
 
 /// Summary of one [`XhciController::poll_events`] call.
@@ -696,7 +698,7 @@ pub struct XhciPollReport {
     pub spurious: u32,
 }
 
-/// Keyboard identity exposed to the evdev node.
+/// Keyboard identity exposed to the input node.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyboardInfo {
     pub vendor: u16,
@@ -718,7 +720,7 @@ impl KeyboardInfo {
         ((self.endpoint & 0x0f) << 1) | 1
     }
 
-    /// `EVIOCGID` bus type: `BUS_USB`.
+    /// USB bus type id reported in device metadata.
     pub const fn bustype(&self) -> u16 {
         3
     }
@@ -887,7 +889,7 @@ impl<A: MmioAccess, D: XhciDma> XhciController<A, D> {
     /// Non-blocking: the event ring is inspected once, and at most one new
     /// transfer is submitted per call. Errors mark the endpoint halted so a
     /// broken/stalled keyboard stops consuming poll time; the boot path and
-    /// the evdev node remain valid.
+    /// the input node remain valid.
     pub fn poll_events<S: HostEventSink>(
         &mut self,
         sink: &mut S,
@@ -950,13 +952,13 @@ impl<A: MmioAccess, D: XhciDma> XhciController<A, D> {
         }
         report.reports = report.reports.saturating_add(1);
         for edge in edges.as_slice() {
-            if sink.push_event(hid::EV_KEY, edge.code, edge.value) {
+            if sink.push_event(edge.to_input()) {
                 report.events = report.events.saturating_add(1);
             } else {
                 report.dropped = report.dropped.saturating_add(1);
             }
         }
-        if sink.push_event(hid::EV_SYN, hid::SYN_REPORT, 0) {
+        if sink.push_event(InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0)) {
             report.events = report.events.saturating_add(1);
         } else {
             report.dropped = report.dropped.saturating_add(1);
@@ -1824,10 +1826,10 @@ enum RingKind {
     Ep1,
 }
 
-/// Number of key-bitmap bytes exported for the evdev capability ioctl.
+/// Number of key-bitmap bytes exported for the neutral capability bitmap.
 pub const KEY_BITS_BYTES: usize = KEY_BITMAP_BYTES;
 
-/// Fill the evdev `EV_KEY` capability bitmap.
+/// Fill the key/button capability bitmap.
 pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITS_BYTES]) {
     hid::fill_key_bitmap(bitmap);
 }

@@ -16,7 +16,7 @@ Volver al [índice](../tecnica.md).
 
 ## 2. Tests de host
 
-La suite cubre 397 tests:
+La suite cubre **404 tests**:
 
 - PCI: parseo/formato BDF, entradas malformadas, clases, BARs, codificación
   del address legacy con bit de enable/truncación, rechazo de offsets o
@@ -86,7 +86,7 @@ cargo check -p kernel-drivers --target x86_64-unknown-none --offline
 cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warnings
 ```
 
-Resultado esperado: 397 tests OK, `check` y `clippy` limpios (los avisos de
+Resultado esperado: 404 tests OK, `check` y `clippy` limpios (los avisos de
 workspace sobre dependencias no usadas provienen del `Cargo.toml` raíz, que no
 se modifica desde esta crate).
 
@@ -120,7 +120,7 @@ PCI, el bus master y el smoke QEMU están integrados en `kernel`/`kernel-tests`
 corrigió `STATUS.LU` (bit 1) y la base `TDBAL0/TDBAH0` (`dma.phys + 0x100`). La
 integración de `VirtioGpu2D` con el transporte moderno, el backing DMA y
 `/dev/dri`, y el glue de virtio-input (split-ring, DMA, `/dev/input/event0`,
-`read`/`poll`/`EVIOCGNAME`/`EVIOCGBIT`) viven en `kernel`/`kernel-gfx`; AHCI y
+`read`/`poll`/`EVIOCGNAME`/`EVIOCGBIT`) viven en `kernel-services/src/input/` y `abi-linux/src/dispatch/io/input/`; AHCI y
 PS/2/i8042 ya están integrados como fallback en `kernel` (`src/ahci.rs`,
 `src/input/ps2.rs`).
 

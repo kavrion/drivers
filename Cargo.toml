@@ -8,6 +8,7 @@ description = "kernel device drivers: PCIe, virtio, NVMe, xHCI, ACPI"
 
 [dependencies]
 kernel-core = { path = "../core" }
+kernel-gfx = { path = "../gfx" }
 
 [dev-dependencies]
 # Exposes `MmioRegion::test_buffer` to this crate's host tests.

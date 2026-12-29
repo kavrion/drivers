@@ -56,16 +56,17 @@ indica:
   queda pendiente en `kernel`.
 - **Entrada:** PS/2/i8042 (`i8042.rs`: inicialización, scancode set 1,
   ratón 3/4 bytes) está integrado como fallback en
-  `kernel/src/input/ps2.rs`, con teclado y ratón publicados por evdev
+  `kernel-services/src/input/ps2.rs` (eventos neutrales; `abi-linux` publica evdev)
   (`/dev/input/event0`); faltan extensiones del protocolo y hotplug. Hay parser
   completo de descriptores HID e informe HID para teclado/ratón/tableta/
   consumidor (`usb/hid.rs`), descriptores USB estándar (`usb/descriptors.rs`),
   hubs USB (`usb/hub.rs`) y HID boot existente en `xhci/hid.rs`.
 - **Red:** e1000e integrado en `kernel`; r8169 mínimo por polling (`r8169.rs`)
   con adaptador `kernel` pendiente; tabla de identificación de NICs cableadas y
-  Wi-Fi (`nic.rs`); cargador de firmware con rutas `/lib/firmware`, uevent y
-  fallback sysfs (`firmware.rs`), con adaptador VFS/sysfs pendiente en
-  `kernel`. CDC-ECM/NCM: descubrimiento de interfaces y peticiones de clase
+  Wi-Fi (`nic.rs`); cargador de firmware neutral con `FirmwarePaths`
+  configurable, uevent y fallback sysfs (`firmware.rs`); el perfil Linux
+  instala las rutas `/lib/firmware` desde `abi-linux`. Adaptador VFS/sysfs
+  pendiente en `kernel`. CDC-ECM/NCM: descubrimiento de interfaces y peticiones de clase
   (`usb/cdc.rs`); el datapath USB no está conectado a `kernel-net`.
 - **Audio/energía:** HDA con reset, CORB/RIRB, verbos, enumeración de
   codecs/DAC/pin y stream de reproducción PCM (`hda/`), con adaptador de audio
@@ -114,12 +115,13 @@ Los siguientes puntos requieren cambios en `kernel/src/init.rs` o módulos de
   `enumerate_codec` + `program_output_stream`, publique `/dev/snd/*`
   (control/pcmC0D0p) y nodos `/sys/class/sound`; PipeWire/ALSA los consume.
 - **PS/2:** ya integrado como fallback en `kernel/src/input/ps2.rs` con
-  teclado/ratón I8042 sobre evdev; faltan extensiones del protocolo y hotplug.
+  teclado/ratón I8042 sobre eventos neutrales (evdev en `abi-linux`); faltan extensiones del protocolo y hotplug.
 - **xHCI USB:** ampliar `XhciController` a slots/rings por dispositivo y
   hubs (`usb/hub.rs`), usar `usb/descriptors.rs`, `usb/hid.rs` (ratón/tableta)
   y `usb/storage.rs` + `usb/cdc.rs` para registro de bloque/red; hotplug vía
   `PORT_STATUS_CHANGE`.
-- **Firmware:** adaptador VFS que lea `/lib/firmware` (initramfs/rootfs),
+- **Firmware:** adaptador VFS que lea las raíces configuradas por perfil
+  (`FirmwarePaths`; Linux configura `/lib/firmware` desde `abi-linux`),
   `FirmwareLoader::request/complete`, uevent `KOBJECT_UEVENT` y atributos
   sysfs `/sys/class/firmware/<name>/{loading,data}`.
 - **r8169:** probe PCI con `PciEnumerator`, `NetDevice` sobre `R8169`,

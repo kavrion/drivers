@@ -1,5 +1,8 @@
 use super::UsbError;
 use super::hid::*;
+use kernel_gfx::input::{EventType, InputEvent, abs, button, key, rel, syn};
+
+use crate::input::extra_key;
 
 const BOOT_KEYBOARD: &[u8] = &[
     0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01,
@@ -61,42 +64,22 @@ fn decodes_keyboard_press_release_and_modifiers() {
     let mut decoder = HidDecoder::new(HidDescriptor::parse(BOOT_KEYBOARD).unwrap());
     let mut events = Vec::new();
     decoder.decode(&[0x02, 0x00, 0x04, 0, 0, 0, 0, 0], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 42,
-        value: 1
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 30,
-        value: 1
-    }));
-    assert_eq!(events.last().unwrap().ty, EV_SYN);
+    assert!(events.contains(&InputEvent::new(EventType::Key, key::SHIFT_LEFT, 1)));
+    assert!(events.contains(&InputEvent::new(EventType::Key, key::A, 1)));
+    assert_eq!(events.last().unwrap().kind, EventType::Syn);
 
     events.clear();
     decoder.decode(&[0x02, 0x00, 0x04, 0, 0, 0, 0, 0], &mut events);
     // Same report: no new key edges, only SYN.
     assert_eq!(
         events,
-        vec![HidEvent {
-            ty: EV_SYN,
-            code: SYN_REPORT,
-            value: 0
-        }]
+        vec![InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0)]
     );
 
     events.clear();
     decoder.decode(&[0x00, 0x00, 0x00, 0, 0, 0, 0, 0], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 42,
-        value: 0
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 30,
-        value: 0
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Key, key::SHIFT_LEFT, 0)));
+    assert!(events.contains(&InputEvent::new(EventType::Key, key::A, 0)));
     assert_eq!(events.len(), 3);
 }
 
@@ -121,39 +104,15 @@ fn parses_and_decodes_relative_mouse() {
     let mut decoder = HidDecoder::new(descriptor);
     let mut events = Vec::new();
     decoder.decode(&[0x01, 0x05, 0xfb, 0x01], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 1
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_REL,
-        code: REL_X,
-        value: 5
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_REL,
-        code: REL_Y,
-        value: -5
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_REL,
-        code: REL_WHEEL,
-        value: 1
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 1)));
+    assert!(events.contains(&InputEvent::new(EventType::Rel, rel::X, 5)));
+    assert!(events.contains(&InputEvent::new(EventType::Rel, rel::Y, -5)));
+    assert!(events.contains(&InputEvent::new(EventType::Rel, rel::WHEEL, 1)));
 
     events.clear();
     decoder.decode(&[0x00, 0x00, 0x00, 0xff], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 0
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_REL,
-        code: REL_WHEEL,
-        value: -1
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 0)));
+    assert!(events.contains(&InputEvent::new(EventType::Rel, rel::WHEEL, -1)));
 }
 
 #[test]
@@ -163,28 +122,12 @@ fn parses_and_decodes_absolute_tablet() {
     let mut decoder = HidDecoder::new(descriptor);
     let mut events = Vec::new();
     decoder.decode(&[0x34, 0x12, 0x78, 0x56, 0x01], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_ABS,
-        code: ABS_X,
-        value: 0x1234
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_ABS,
-        code: ABS_Y,
-        value: 0x5678
-    }));
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 1
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Abs, abs::X, 0x1234)));
+    assert!(events.contains(&InputEvent::new(EventType::Abs, abs::Y, 0x5678)));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 1)));
     events.clear();
     decoder.decode(&[0x00, 0x00, 0x00, 0x00, 0x00], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 0
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 0)));
 }
 
 #[test]
@@ -214,35 +157,19 @@ fn report_ids_push_pop_and_consumer_page() {
     let mut decoder = HidDecoder::new(descriptor);
     let mut events = Vec::new();
     decoder.decode(&[0x01, 0xcd], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 164,
-        value: 1
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Key, extra_key::PLAY_PAUSE, 1)));
     events.clear();
     decoder.decode(&[0x01, 0x00], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: 164,
-        value: 0
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Key, extra_key::PLAY_PAUSE, 0)));
 
     // Report ID 2: buttons 1..2 with 6-bit padding.
     events.clear();
     decoder.decode(&[0x02, 0x01], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 1
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 1)));
     // Relative X on report id 2 (restored by pop? report id remained 2).
     events.clear();
     decoder.decode(&[0x02, 0x00], &mut events);
-    assert!(events.contains(&HidEvent {
-        ty: EV_KEY,
-        code: BTN_LEFT,
-        value: 0
-    }));
+    assert!(events.contains(&InputEvent::new(EventType::Button, button::LEFT, 0)));
 }
 
 #[test]
@@ -282,5 +209,5 @@ fn truncated_report_yields_no_panic() {
     let mut events = Vec::new();
     decoder.decode(&[0x00], &mut events);
     // Incomplete report only emits SYN when it has payload.
-    assert!(events.iter().all(|event| event.ty == EV_SYN));
+    assert!(events.iter().all(|event| event.kind == EventType::Syn));
 }

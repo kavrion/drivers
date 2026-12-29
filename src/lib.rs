@@ -1,8 +1,9 @@
 //! kernel-drivers: PCIe, virtio, NVMe, xHCI, ACPI and TPM2.
 //!
-//! Layering: `kernel` composes this crate; `kernel-drivers` depends only on
-//! `kernel-abi` and `kernel-core`. No `unsafe` is allowed here: MMIO, DMA and port
-//! I/O live behind safe contracts in `kernel-core`/`arch`.
+//! Layering: `kernel` composes this crate; `kernel-drivers` depends on the
+//! neutral `kernel-core` primitives and the policy-free `kernel-gfx` input
+//! vocabulary. No `unsafe` is allowed here: MMIO, DMA and port I/O live behind
+//! safe contracts in `kernel-core`/`arch`.
 //!
 //! Implemented today:
 //! - the bus/device/driver model ([`driver`]);
@@ -41,6 +42,7 @@ pub mod e1000e;
 pub mod firmware;
 pub mod hda;
 pub mod i8042;
+pub mod input;
 pub mod nic;
 pub mod nvme;
 pub mod pci;
@@ -73,9 +75,12 @@ pub use e1000e::{
     ServiceReport as E1000eServiceReport,
 };
 pub use firmware::{
-    FirmwareError, FirmwareLoader, FirmwareRequest, FirmwareSource, FirmwareState,
-    MAX_FIRMWARE_BYTES, MAX_FIRMWARE_REQUESTS, candidate_paths, load_from_source, request_and_load,
-    uevent_message, validate_name as validate_firmware_name,
+    FirmwareDir, FirmwareError, FirmwareLoader, FirmwarePaths, FirmwareRequest, FirmwareSource,
+    FirmwareState, MAX_FIRMWARE_BYTES, MAX_FIRMWARE_PATHS, MAX_FIRMWARE_REQUESTS,
+    MAX_FIRMWARE_ROOTS, candidate_paths, candidate_paths_with, clear_firmware_paths,
+    firmware_paths, load_from_source, load_from_source_with, request_and_load, set_firmware_paths,
+    sysfs_data_path, sysfs_directory, sysfs_loading_path, uevent_message,
+    validate_name as validate_firmware_name,
 };
 pub use hda::{
     BDL_OFFSET, CORB_OFFSET, DATA_OFFSET, HDA_DMA_FRAMES, HdaCodecInfo, HdaController, HdaDma,
@@ -84,8 +89,7 @@ pub use hda::{
     parse_audio_widget_cap,
 };
 pub use i8042::{
-    I8042, I8042Info, MouseReport, Ps2Error, Ps2Event, Ps2EventKind, Ps2Events, Ps2Keyboard,
-    Ps2Mouse,
+    I8042, I8042Info, MouseReport, Ps2Error, Ps2Event, Ps2Events, Ps2Keyboard, Ps2Mouse,
 };
 pub use nic::{SUPPORTED_WIRED_FAMILIES, WifiFamily, WiredNic, classify_wifi, classify_wired};
 pub use nvme::sgl::{SGL_DESCRIPTOR_SIZE, SglDescriptor};

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::virtio::status;
+use kernel_gfx::input::{key_state, syn};
 
 /// Completed event-buffer source (transport adapter).
 ///
@@ -14,13 +15,13 @@ pub trait EventQueue {
     fn recycle(&mut self);
 }
 
-/// Destination for decoded evdev events.
+/// Destination for decoded neutral input events.
 ///
-/// The kernel adapter wraps `kernel_gfx::input::EventQueue` (a newtype is
-/// required by Rust's orphan rules) and injects source id and timestamp.
-/// Returning `false` means the event was dropped by the sink.
+/// The kernel adapter feeds the shared `kernel_gfx::input::EventQueue` and
+/// injects source id and timestamp. Returning `false` means the event was
+/// dropped by the sink.
 pub trait EventSink {
-    fn push_event(&mut self, event: VirtioInputEvent) -> bool;
+    fn push_event(&mut self, event: InputEvent) -> bool;
 }
 
 /// Summary of one [`VirtioInput::poll_events`] call.
@@ -160,8 +161,8 @@ impl VirtioInput {
     /// Each completed buffer must contain whole 8-byte events. All events are
     /// decoded and validated before any of them is delivered, so a malformed
     /// buffer does not partially update the sink. Repeat events are filtered
-    /// unless [`F_REPEAT`] was negotiated. SYN_REPORT/SYN_DROPPED are forwarded
-    /// and counted; they are what closes an evdev batch in the sink.
+    /// unless [`F_REPEAT`] was negotiated. Neutral `Syn`/`SYN_REPORT` and
+    /// `SYN_DROPPED` are forwarded and counted; they close a batch in the sink.
     pub fn poll_events<Q: EventQueue, S: EventSink>(
         &mut self,
         queue: &mut Q,
@@ -188,28 +189,30 @@ impl VirtioInput {
                     return Err(error);
                 }
             };
-            for event in &decoded[..count] {
-                if event.type_ == ev::KEY && event.value == ev::KEY_REPEAT && !self.repeat_enabled()
+            for wire in &decoded[..count] {
+                let event = wire.to_input();
+                if matches!(event.kind, EventType::Key | EventType::Button)
+                    && event.value == key_state::REPEAT
+                    && !self.repeat_enabled()
                 {
                     report.skipped_repeat = report.skipped_repeat.saturating_add(1);
                     continue;
                 }
-                match (event.type_, event.code) {
-                    (ev::SYN, ev::SYN_REPORT) => {
+                if event.kind == EventType::Syn {
+                    if event.code == syn::SYN_REPORT {
                         self.batches = self.batches.saturating_add(1);
                         report.batches = report.batches.saturating_add(1);
                         self.pending_batch = false;
-                    }
-                    (ev::SYN, ev::SYN_DROPPED) => {
+                    } else if event.code == syn::SYN_DROPPED {
                         self.syn_dropped = self.syn_dropped.saturating_add(1);
                         report.syn_dropped = report.syn_dropped.saturating_add(1);
                         self.pending_batch = false;
                     }
-                    (ev::SYN, _) => {}
-                    _ => self.pending_batch = true,
+                } else {
+                    self.pending_batch = true;
                 }
                 report.events = report.events.saturating_add(1);
-                if !sink.push_event(*event) {
+                if !sink.push_event(event) {
                     report.sink_dropped = report.sink_dropped.saturating_add(1);
                 }
             }

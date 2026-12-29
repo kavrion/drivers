@@ -24,7 +24,7 @@ interrupciones quedan detrás de contratos seguros en `kernel-core`/`arch`.
 ## Dependencias
 
 ```text
-kernel-drivers -> kernel-core
+kernel-drivers -> kernel-core, kernel-gfx (solo vocabulario neutral de entrada)
 ```
 
 Sin crates externos ni dependencia de `kernel-abi`, `abi-linux` o

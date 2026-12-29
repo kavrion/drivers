@@ -125,12 +125,12 @@ fn controller(regs: MmioRegion, dma: MockDma) -> XhciController<MmioRegion, Mock
 
 #[derive(Default)]
 struct TestSink {
-    events: Vec<(u16, u16, i32)>,
+    events: Vec<InputEvent>,
 }
 
 impl HostEventSink for TestSink {
-    fn push_event(&mut self, type_: u16, code: u16, value: i32) -> bool {
-        self.events.push((type_, code, value));
+    fn push_event(&mut self, event: InputEvent) -> bool {
+        self.events.push(event);
         true
     }
 }
@@ -357,7 +357,7 @@ fn poll_decodes_press_idle_and_release_reports() {
     assert_eq!(report.events, 0);
     assert!(ctrl.ep1_in_flight);
 
-    // Press KEY_A ("a" = HID usage 4) and complete the transfer.
+    // Press neutral key A ("a" = HID usage 4) and complete the transfer.
     ctrl.dma
         .write(ctrl.layout.data, &[0, 0, 4, 0, 0, 0, 0, 0])
         .unwrap();
@@ -373,13 +373,17 @@ fn poll_decodes_press_idle_and_release_reports() {
     assert_eq!(
         sink.events,
         vec![
-            (hid::EV_KEY, 30, hid::KEY_PRESS),
-            (hid::EV_SYN, hid::SYN_REPORT, 0)
+            InputEvent::new(
+                EventType::Key,
+                crate::input::hid_usage_to_keycode(4).unwrap(),
+                1
+            ),
+            InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0)
         ]
     );
     assert!(ctrl.ep1_in_flight, "a new interrupt TRB is armed");
 
-    // An all-zero report after a release produces KEY_A release + SYN.
+    // An all-zero report after a release produces key release + SYN.
     sink.events.clear();
     ctrl.dma.write(ctrl.layout.data, &[0; 8]).unwrap();
     write_event(
@@ -392,12 +396,16 @@ fn poll_decodes_press_idle_and_release_reports() {
     assert_eq!(
         sink.events,
         vec![
-            (hid::EV_KEY, 30, hid::KEY_RELEASE),
-            (hid::EV_SYN, hid::SYN_REPORT, 0)
+            InputEvent::new(
+                EventType::Key,
+                crate::input::hid_usage_to_keycode(4).unwrap(),
+                0
+            ),
+            InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0)
         ]
     );
 
-    // A repeated idle report does not touch the evdev queue nor timer.
+    // A repeated idle report does not touch the input queue nor timer.
     sink.events.clear();
     write_event(
         &mut ctrl,
