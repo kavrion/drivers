@@ -174,8 +174,8 @@ La enumeración escanea los puertos root con `CCS=1`, hace reset del puerto
 `poll_events(sink)` consume el event ring respetando el bit de ciclo, actualiza
 `ERDP` con `EHB` para reconocer cada evento y decodifica los eventos de
 transferencia del endpoint. Con un reporte de 8 B, `hid::BootKeyboard` compara
-con el reporte anterior y emite `EV_KEY` (press/release) más un `EV_SYN`
-`SYN_REPORT` por lote; un reporte idéntico no genera eventos. Los errores
+con el reporte anterior y emite eventos neutrales `Key` (press/release) más un
+`Syn`/`SYN_REPORT` por lote; un reporte idéntico no genera eventos. Los errores
 (STALL, transaction, etc.) marcan el teclado como detenido y no vuelven a
 consumir tiempo de polling.
 

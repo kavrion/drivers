@@ -1,14 +1,14 @@
 # kernel-drivers — estructura
 
-Referencia de organización del crate `kernel-drivers`: qué hay en `src/`, qué
-responsabilidad tiene cada archivo, dónde va el código nuevo y qué no debe
-entrar en el repo.
+Referencia de organización del crate `kernel-drivers` (repositorio
+`repos/drivers`): qué hay en `src/`, qué responsabilidad tiene cada archivo,
+dónde va el código nuevo y qué no debe entrar en el repo.
 
 ## 1. Vista general
 
 ```text
-kernel-drivers/
-├── Cargo.toml            # crate no_std; deps: kernel-abi, kernel-core
+repos/drivers/
+├── Cargo.toml            # crate no_std; kernel-core + vocabulario neutral kernel-gfx::input
 ├── README.md
 ├── LICENSE / NOTICE
 ├── rust-toolchain.toml
@@ -47,6 +47,7 @@ kernel-drivers/
     │   ├── device/
     │   ├── mock/
     │   └── error.rs
+    ├── input.rs
     ├── virtio_input.rs
     ├── virtio_input/
     │   ├── wire.rs
@@ -54,6 +55,12 @@ kernel-drivers/
     │   ├── device.rs
     │   └── mock.rs
     ├── virtio_input_tests.rs
+    ├── firmware.rs
+    ├── firmware/
+    │   ├── paths.rs
+    │   └── tests.rs
+    ├── i8042.rs
+    ├── i8042_tests.rs
     ├── nvme.rs
     ├── nvme/
     │   ├── controller.rs
@@ -109,8 +116,8 @@ No hay carpeta `tests/`: los tests de host viven dentro de cada módulo.
 | `virtio_gpu/device/` | 309 + 291 | Trait de cola y máquina de estados de polling con fence y timeout. | `GpuQueue`, `VirtioGpu2D`, `MAX_COMMAND_BYTES`, `DEFAULT_POLL_LIMIT`. |
 | `virtio_gpu/mock/` | 454 + 221 | Dispositivo simulado determinista y fallos inyectables. | `MockGpu`, `MockFault`. |
 | `virtio_gpu/error.rs` | 286 | Errores de protocolo, dispositivo y bookkeeping. | `GpuError`, `ResponseError`, `From<GpuError> for KernelError`. |
-| `virtio_input.rs` | 222 | Fachada del protocolo virtio-input, reexports y errores tipados. | `VirtioInputError`, `VirtioInputEvent`, `VirtioInput`, `ConfigReader`, `EventQueue`, `EventSink`, `MockInput`. |
-| `virtio_input/wire.rs` | 171 | Codec LE de eventos, devids y absinfo. | `VirtioInputEvent`, `decode_events`, `VirtioInputDevIds`, `VirtioInputAbsInfo`. |
+| `virtio_input.rs` | 222 | Fachada del protocolo virtio-input, reexports y errores tipados; el sink entrega `kernel_gfx::input::InputEvent`. | `VirtioInputError`, `VirtioInputEvent`, `VirtioInput`, `ConfigReader`, `EventQueue`, `EventSink`, `MockInput`. |
+| `virtio_input/wire.rs` | 171 | Codec LE de eventos, devids y absinfo; convierte el evento wire al modelo neutral. | `VirtioInputEvent`, `decode_events`, `VirtioInputDevIds`, `VirtioInputAbsInfo`. |
 | `virtio_input/reader.rs` | 112 | Selectores config/subsel y bitmaps. | `ConfigReader`, `read_id_name`, `read_ev_bits`, `read_devids`, `bitmap_supports`, `trim_name`. |
 | `virtio_input/device.rs` | 221 | Features, estado y polling de buffers completados. | `VirtioInput`, `EventQueue`, `EventSink`, `PollReport`. |
 | `virtio_input/mock.rs` | 200 | Backend determinista de host. | `MockInput`, `MockSink`. |
@@ -129,7 +136,7 @@ No hay carpeta `tests/`: los tests de host viven dentro de cada módulo.
 | `xhci.rs` | 477 | TRB de 16 bytes, constantes de tipo/completion y cursores de anillo software (`Ring`) y hardware (`TrbRing`); declara el controlador y el decodificador HID. | `Trb`, `TrbSlot`, `Ring`, `TrbRing`, `trb_type`, `completion_code`. |
 | `xhci/controller.rs` | 1684 | Controlador xHCI por polling: reset, rings, ERST, DCBAA/scratchpads, contextos, puertos, transferencias de control, enumeración del teclado boot y endpoint interrupt IN. | `XhciController`, `XhciLayout`, `XhciCaps`, `XhciDma`, `XhciError`, `KeyboardInfo`, `XhciPollReport`, `HostEventSink`, `probe_layout`, codecs de TRB y descriptores. |
 | `xhci/controller/tests.rs` | 474 | Tests host de layout, caps QEMU/scratchpads, descriptores, contextos, anillos, ciclo de eventos, polling con reportes HID y stall. | 11 tests. |
-| `xhci/hid.rs` | 311 | Tabla HID usage→evdev, diff de reportes boot de 8 B, bitmap `EV_KEY` y estado del teclado. | `BootKeyboard`, `ReportEdges`, `KeyEdge`, `diff_reports`, `usage_to_keycode`, `fill_key_bitmap`. |
+| `xhci/hid.rs` | 311 | Diff de reportes boot de 8 B y bordes neutrales de teclado; la tabla HID→código neutral vive en `input.rs`. | `BootKeyboard`, `ReportEdges`, `KeyEdge`, `diff_reports`, `usage_to_keycode`, `fill_key_bitmap`. |
 | `acpi.rs` | 1301 | RSDP, cabecera común, MADT, MCFG, FADT y tests base; declara los submódulos de descubrimiento, DMAR y TPM2. | `Rsdp`, `TableHeader`, `Madt`/`MadtEntry`, `Mcfg`/`McfgEntry`, `Fadt`, `GenericAddress`, helpers de checksum/firma. |
 | `acpi/tables.rs` | 648 | Recorrido acotado de XSDT/RSDT e inventario FACP/DSDT/SSDT/DMAR/TPM2. | `AcpiTables`, `TableRef`, `SsdtList`, `RootTableKind`, `MAX_ROOT_ENTRIES`, `MAX_SSDT`; campo/getter `tpm2`. |
 | `acpi/aml.rs` | ~1000 | Parser/namespace/evaluador AML mínimo (`\_S5`, `_CRS`, `_PRT`, `_DSM`). | `AmlMachine`, `AmlValue`, `AmlError`, `normalize_path`. |
@@ -156,14 +163,14 @@ lib
 ├── virtio_pci ─> driver::PortIo, virtio::blk
 ├── virtio_pci_modern ─> kernel-core::mmio, pci, virtio
 ├── virtio_gpu ─> kernel-core::mem (PhysAddr)
-├── virtio_input ─> kernel-core (errores); virtio::status/device_type
+├── virtio_input ─> kernel-core (errores), kernel-gfx::input (eventos neutrales); virtio::status/device_type
 ├── nvme ───────> kernel-core::mem (PhysAddr, PAGE_SIZE)
 ├── nvme::controller ─> kernel-core::mmio (MmioAccess), kernel-core::dma (DmaBuffer), nvme (ABI)
 ├── e1000e ─────> kernel-core (errores), e1000e::{dma, regs, rings, error}
 ├── e1000e::device ─> kernel-core::mmio (MmioAccess), kernel-core::dma (DmaBuffer), e1000e::Dma
 ├── xhci ───────> kernel-core::mem (PhysAddr)
 ├── xhci::controller ─> kernel-core::mmio (MmioAccess), kernel-core::dma (DmaBuffer), xhci (TRB/constantes)
-├── xhci::hid ──> ningún crate externo (tabla HID→evdev y diff de reportes)
+├── xhci::hid ──> crate::input y kernel-gfx::input (tabla HID→código neutral y diff de reportes)
 ├── acpi ───────> kernel-core::mem (PhysAddr), kernel-core (errores)
 ├── acpi::tables ─> acpi (Rsdp, TableHeader, Fadt), acpi::dmar, acpi::tpm2
 ├── acpi::dmar ───> acpi (TableHeader, helpers LE), kernel-core (errores)
@@ -263,7 +270,7 @@ solo detalla las dependencias estructurales.
 | `acpi` | 65 | 15 base (RSDP, cabeceras, MADT, MCFG, FADT, helpers), 8 de `tables` (con TPM2), 10 de `dmar`, 8 de `tpm2` y 24 de `aml`. |
 | `rtc` | 8 | CMOS, BCD/binario, 12/24 h, siglo, fechas Unix y update-in-progress acotado. |
 | `tpm2` | 12 | CRB mock (camino feliz, timeouts, localidad, registros, tamaños, bounds/fallback, TPM_RC), stub TIS y bytes wire de Startup/GetCapability/PCR_Read/PCR_Extend. |
-| **Total** | **395** | Verificado con `cargo test -p kernel-drivers --offline`. |
+| **Total** | **404** | Verificado con `cargo test -p kernel-drivers --offline`. |
 
 Comandos:
 
@@ -278,7 +285,9 @@ cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warn
 - `unsafe`: el crate declara `#![forbid(unsafe_code)]`. `in`/`out`, MMIO, DMA e
   interrupciones se implementan en `kernel-core`/`arch` detrás de contratos
   seguros.
-- Crates externos: solo `kernel-abi` y `kernel-core` como dependencias.
+- Crates externos: solo `kernel-core` como dependencia; `KernelError` y
+  `KernelResult` son alias neutrales de `KvError`/`KvResult`, sin `errno`
+  Linux.
 - `std` fuera de tests. `alloc` está permitido para parsers/codecs acotados
   (`acpi::aml`, `tpm2::commands`); evita asignación en bucles calientes de
   driver cuando haya alternativa en pila.
@@ -299,11 +308,12 @@ cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warn
 ## 7. Límites de dependencia y tamaño
 
 ```text
-kernel-drivers -> kernel-abi, kernel-core
+kernel-drivers -> kernel-core, kernel-gfx (solo módulo neutral input)
 ```
 
-- Prohibido depender de `kernel`, `kernel-fs`, `kernel-net`, `kernel-gfx`,
-  `kernel-user` o `kernel-tools`.
+- Prohibido depender de `kernel`, `kernel-fs`, `kernel-net`, `kernel-user` o
+  `kernel-tools`; de `kernel-gfx` solo se admite el vocabulario neutral de
+  entrada.
 - Sin dependencias circulares entre crates; el grafo de `Cargo.toml` manda.
 - Límite blando: 600 líneas por archivo; duro: 800 (estándar 19 §2.1).
   `src/acpi.rs` tiene 1301 líneas y sigue siendo la única infracción: la
@@ -328,13 +338,14 @@ Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`:
 | `acpi::ec` | `src/acpi/ec.rs` | Protocolo del Embedded Controller por puertos `0x62/0x66` with timeouts acotados. |
 | `acpi::power` | `src/acpi/power.rs` | Campos de energía del FADT, PM1 status/enable/SCI, batería, AC, brillo, thermal, cpufreq, cpuidle y LID. |
 | `ahci` | `src/ahci/{mod,regs,controller,tests}.rs` | Controlador AHCI/SATA por polling: reset, IDENTIFY, READ/WRITE DMA EXT, PRDT y FLUSH CACHE EXT. |
-| `i8042` | `src/i8042.rs` | Controlador PS/2, scancode set 1, teclado y ratón 3/4 bytes. |
-| `firmware` | `src/firmware.rs` | Cargador de firmware: validación, rutas Linux, uevent, sysfs fallback, estados y timeouts. |
-| `usb` | `src/usb/{mod,descriptors,hid,storage,hub,cdc}.rs` | Descriptores USB, parser/decoder HID completo, BOT/SCSI, hubs y CDC-ECM/NCM. |
+| `i8042` | `src/i8042.rs` | Controlador PS/2, scancode set 1, teclado y ratón 3/4 bytes con códigos neutrales. |
+| `input` | `src/input.rs` | Tablas neutrales HID→código (`kernel_gfx::input`), consumidores, botones/ejes/hat y bitmap de teclas; sin constantes ni tablas evdev Linux (viven en `abi-linux/src/dispatch/io/input/`). |
+| `firmware` | `src/firmware.rs`, `src/firmware/{paths,tests}.rs` | Cargador de firmware neutral: validación, `FirmwarePaths` inyectable (default neutral sin raíces ni `/lib/firmware`), uevent, sysfs fallback, estados y timeouts; `abi-linux` instala la política Linux `/lib/firmware`/updates/sysfs. |
+| `usb` | `src/usb/{mod,descriptors,hid,storage,hub,cdc}.rs` | Descriptores USB, parser/decoder HID neutral, BOT/SCSI, hubs y CDC-ECM/NCM. |
 | `hda` | `src/hda/{mod,regs,codec,controller,tests}.rs` | Controlador HDA: CORB/RIRB, verbos, enumeración de codecs y stream PCM de salida. |
 | `r8169` | `src/r8169.rs` | NIC Realtek RTL8168/8111 mínima por polling con anillos TX/RX. |
 | `nic` | `src/nic.rs` | Clasificación de NICs cableadas y Wi-Fi por PCI ID y alcance implementado. |
 | `nvme::sgl` | `src/nvme/sgl.rs` | Codec de descriptores SGL de 16 bytes (data block, bit bucket, segment). |
 
-Total vigente: 395 tests de host; matriz de equipos y política de no soportados
+Total vigente: **404 tests de host**; matriz de equipos y política de no soportados
 en [`hardware-soportado.md`](hardware-soportado.md).

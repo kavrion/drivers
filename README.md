@@ -14,8 +14,13 @@ DCBAA/scratchpads, slots, contextos, puertos, transferencias de control y
 teclado boot HID) listo para `qemu-xhci`/`usb-kbd`; parsers DMAR (VT-d) y TPM2,
 descubrimiento ACPI XSDT/RSDT y base TPM2 CRB host-testeables; el kernel añade
 MSI-X/IRQ e IOMMU a NVMe/e1000e/xHCI, integra `kernel/src/tpm.rs` (ACPI TPM2,
-PCR 16, `/dev/tpm0`) y la suite de host suma 395 tests. El DMA real de
-NVMe/e1000e se asigna en el kernel; `kernel-drivers` sigue sin `unsafe` y sin
+PCR 16, `/dev/tpm0`), la entrada HID/virtio/PS2 traduce a códigos neutrales
+(`kernel_gfx::input`) y el cargador de firmware expone `FirmwarePaths` neutral
+inyectable (default sin `/lib/firmware`; la política Linux la instala
+`abi-linux`). La suite de host suma **404 tests**. El DMA real de
+NVMe/e1000e se asigna en el kernel; `kernel-drivers` (repositorio `repos/drivers`)
+depende solo de `kernel-core`, usa errores neutrales (`KernelError`/`KernelResult`,
+alias de `KvError`/`KvResult`, sin `errno` Linux) y sigue sin `unsafe` y sin
 crates externos. La matriz mínima de equipos, la política de no soportados y el
 estado de integración de hardware están en [`docs/hardware-soportado.md`](docs/hardware-soportado.md).
 

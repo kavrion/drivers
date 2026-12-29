@@ -3,6 +3,7 @@
 use super::mock::{MAX_BUFFER_BYTES, MockInput, MockSink};
 use super::*;
 use crate::virtio::status;
+use kernel_gfx::input::{EventType, key_state, syn};
 
 fn push_events(mock: &mut MockInput, events: &[VirtioInputEvent]) {
     assert!(events.len() * EVENT_SIZE <= MAX_BUFFER_BYTES);
@@ -38,7 +39,7 @@ fn wire_event_is_little_endian_and_eight_bytes() {
     assert_eq!(core::mem::offset_of!(VirtioInputEvent, code), 2);
     assert_eq!(core::mem::offset_of!(VirtioInputEvent, value), 4);
 
-    let event = VirtioInputEvent::new(ev::KEY, 30, -2);
+    let event = VirtioInputEvent::new(EventType::Key.as_u16(), 30, -2);
     let wire = event.encode();
     assert_eq!(wire, [1, 0, 30, 0, 0xfe, 0xff, 0xff, 0xff]);
     assert_eq!(VirtioInputEvent::decode(&wire).expect("decode"), event);
@@ -78,19 +79,23 @@ fn malformed_events_are_rejected() {
         Err(VirtioInputError::InvalidEventType { type_: 0x20 })
     );
     assert!(matches!(
-        VirtioInputEvent::new(ev::KEY, 30, 3).validate(),
+        VirtioInputEvent::new(EventType::Key.as_u16(), 30, 3).validate(),
         Err(VirtioInputError::MalformedEvent { .. })
     ));
     assert!(matches!(
-        VirtioInputEvent::new(ev::SYN, ev::SYN_REPORT, 1).validate(),
+        VirtioInputEvent::new(EventType::Syn.as_u16(), syn::SYN_REPORT, 1).validate(),
         Err(VirtioInputError::MalformedEvent { .. })
     ));
     assert!(
-        VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS)
+        VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::PRESS)
             .validate()
             .is_ok()
     );
-    assert!(VirtioInputEvent::new(ev::ABS, 0, -100).validate().is_ok());
+    assert!(
+        VirtioInputEvent::new(EventType::Abs.as_u16(), 0, -100)
+            .validate()
+            .is_ok()
+    );
 }
 
 #[test]
@@ -99,7 +104,8 @@ fn malformed_buffer_delivers_nothing_and_recycles() {
     let mut mock = MockInput::new();
     let mut sink = MockSink::new();
     let mut bytes = [0u8; EVENT_SIZE + 4];
-    bytes[..EVENT_SIZE].copy_from_slice(&VirtioInputEvent::new(ev::KEY, 30, 1).encode());
+    bytes[..EVENT_SIZE]
+        .copy_from_slice(&VirtioInputEvent::new(EventType::Key.as_u16(), 30, 1).encode());
     assert!(mock.push_buffer(&bytes));
 
     assert_eq!(
@@ -121,9 +127,9 @@ fn config_name_ev_bits_devids_and_absinfo() {
     let name_len = read_id_name(&mut mock, &mut name).expect("name");
     assert_eq!(trim_name(&name[..name_len]), b"Kavrion Keyboard");
 
-    mock.set_ev_bits(ev::KEY, &[0, 0, 0, 0x40]);
+    mock.set_ev_bits(EventType::Key.as_u16(), &[0, 0, 0, 0x40]);
     let mut bits = [0u8; config::DATA_BYTES];
-    let bits_len = read_ev_bits(&mut mock, ev::KEY, &mut bits).expect("bits");
+    let bits_len = read_ev_bits(&mut mock, EventType::Key.as_u16(), &mut bits).expect("bits");
     assert!(bitmap_supports(&bits[..bits_len], 30));
     assert!(!bitmap_supports(&bits[..bits_len], 31));
     assert!(!bitmap_supports(&bits[..bits_len], 4096));
@@ -147,7 +153,7 @@ fn config_name_ev_bits_devids_and_absinfo() {
     abs[12..16].copy_from_slice(&2i32.to_le_bytes());
     abs[16..20].copy_from_slice(&3i32.to_le_bytes());
     mock.set_abs_info(&abs);
-    let info = read_abs_info(&mut mock, ev::ABS as u8).expect("absinfo");
+    let info = read_abs_info(&mut mock, EventType::Abs.as_u16() as u8).expect("absinfo");
     assert_eq!(
         info,
         VirtioInputAbsInfo {
@@ -230,10 +236,10 @@ fn poll_counts_syn_batches_and_recycles() {
     push_events(
         &mut mock,
         &[
-            VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS),
-            VirtioInputEvent::new(ev::SYN, ev::SYN_REPORT, 0),
-            VirtioInputEvent::new(ev::KEY, 30, ev::KEY_RELEASE),
-            VirtioInputEvent::new(ev::SYN, ev::SYN_REPORT, 0),
+            VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::PRESS),
+            VirtioInputEvent::new(EventType::Syn.as_u16(), syn::SYN_REPORT, 0),
+            VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::RELEASE),
+            VirtioInputEvent::new(EventType::Syn.as_u16(), syn::SYN_REPORT, 0),
         ],
     );
 
@@ -250,7 +256,7 @@ fn poll_counts_syn_batches_and_recycles() {
         }
     );
     assert_eq!(sink.len(), 4);
-    assert_eq!(sink.events()[1].code, ev::SYN_REPORT);
+    assert_eq!(sink.events()[1].code, syn::SYN_REPORT);
     assert_eq!(mock.recycled(), 1);
     assert!(!input.pending_batch());
     assert_eq!(input.batches(), 2);
@@ -259,9 +265,9 @@ fn poll_counts_syn_batches_and_recycles() {
 #[test]
 fn repeat_is_filtered_unless_negotiated() {
     let events = [
-        VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS),
-        VirtioInputEvent::new(ev::KEY, 30, ev::KEY_REPEAT),
-        VirtioInputEvent::new(ev::SYN, ev::SYN_REPORT, 0),
+        VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::PRESS),
+        VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::REPEAT),
+        VirtioInputEvent::new(EventType::Syn.as_u16(), syn::SYN_REPORT, 0),
     ];
 
     let mut filtered = ready(false);
@@ -280,7 +286,7 @@ fn repeat_is_filtered_unless_negotiated() {
     let report = forwarded.poll_events(&mut mock, &mut sink).expect("poll");
     assert_eq!(report.skipped_repeat, 0);
     assert_eq!(report.events, 3);
-    assert_eq!(sink.events()[1].value, ev::KEY_REPEAT);
+    assert_eq!(sink.events()[1].value, key_state::REPEAT);
 }
 
 #[test]
@@ -291,8 +297,8 @@ fn syn_dropped_is_counted_and_closes_the_batch() {
     push_events(
         &mut mock,
         &[
-            VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS),
-            VirtioInputEvent::new(ev::SYN, ev::SYN_DROPPED, 0),
+            VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::PRESS),
+            VirtioInputEvent::new(EventType::Syn.as_u16(), syn::SYN_DROPPED, 0),
         ],
     );
     let report = input.poll_events(&mut mock, &mut sink).expect("poll");
@@ -309,7 +315,11 @@ fn incomplete_batch_stays_pending() {
     let mut sink = MockSink::new();
     push_events(
         &mut mock,
-        &[VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS)],
+        &[VirtioInputEvent::new(
+            EventType::Key.as_u16(),
+            30,
+            key_state::PRESS,
+        )],
     );
     let report = input.poll_events(&mut mock, &mut sink).expect("poll");
     assert_eq!(report.events, 1);
@@ -326,8 +336,8 @@ fn sink_drop_policy_is_reported() {
     push_events(
         &mut mock,
         &[
-            VirtioInputEvent::new(ev::KEY, 30, ev::KEY_PRESS),
-            VirtioInputEvent::new(ev::KEY, 31, ev::KEY_PRESS),
+            VirtioInputEvent::new(EventType::Key.as_u16(), 30, key_state::PRESS),
+            VirtioInputEvent::new(EventType::Key.as_u16(), 31, key_state::PRESS),
         ],
     );
     let report = input.poll_events(&mut mock, &mut sink).expect("poll");

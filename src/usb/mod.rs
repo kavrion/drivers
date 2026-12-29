@@ -28,7 +28,7 @@ pub use descriptors::{
 };
 pub use hid::{
     HidCollection, HidCollectionType, HidDecoder, HidDescriptor, HidDeviceKind, HidEvent, HidField,
-    HidFieldFlags, HidReportType, HidUsage, decode_hid_usage_to_evdev,
+    HidFieldFlags, HidReportType, HidUsage, decode_hid_usage,
 };
 pub use hub::{
     HUB_CLASS, HubDescriptor, HubPortFeature, HubPortStatus, HubStatus, parse_hub_descriptor,

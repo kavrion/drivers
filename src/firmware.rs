@@ -1,18 +1,21 @@
-//! Firmware blob request protocol, search paths and uevent plumbing.
+//! Neutral firmware blob request service, configurable search paths and uevent plumbing.
 //!
 //! Drivers ask for firmware by a relative name (for example
 //! `iwlwifi-cc-a0-72.ucode`). [`FirmwareLoader`] tracks bounded request state
 //! (idle, requested, loading, done/failed), produces the NUL-separated kernel
 //! uevent message (`ACTION`, `SUBSYSTEM=firmware`, `FIRMWARE=...`,
-//! `MODALIAS=...`) and exposes the sysfs fallback paths
-//! (`/sys/class/firmware/<name>/loading` and `data`). [`candidate_paths`]
-//! returns the Linux-compatible search order under `/lib/firmware`, including
-//! `updates/` and the kernel release subdirectory.
+//! `MODALIAS=...`) and exposes configurable sysfs fallback paths.
+//!
+//! Search roots and directory order are policy, not driver assumptions: the
+//! neutral default [`FirmwarePaths::default`] has no roots (an unconfigured
+//! profile loads nothing). A personality or platform hook installs its policy
+//! with [`set_firmware_paths`]; the Linux profile configures its standard
+//! firmware root and search order from `abi-linux`.
 //!
 //! File-system access is abstracted by [`FirmwareSource`]: the kernel adapter
-//! reads through VFS (plus the initramfs `/lib/firmware` copy) and host tests
-//! supply an in-memory map. No Wi-Fi/Bluetooth radio protocol is implemented
-//! here; this module is the shared foundation those drivers need.
+//! reads through VFS and host tests supply an in-memory map. No Wi-Fi/Bluetooth
+//! radio protocol is implemented here; this module is the shared foundation
+//! those drivers need.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -28,10 +31,10 @@ pub const MAX_FIRMWARE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_FIRMWARE_REQUESTS: usize = 16;
 /// Maximum number of search-path candidates returned.
 pub const MAX_FIRMWARE_PATHS: usize = 8;
+/// Maximum number of configured firmware roots.
+pub const MAX_FIRMWARE_ROOTS: usize = 4;
 /// Default timeout for a userspace/sysfs fallback request in milliseconds.
 pub const DEFAULT_FIRMWARE_TIMEOUT_MS: u32 = 60_000;
-/// Base firmware directory.
-pub const FIRMWARE_ROOT: &str = "/lib/firmware";
 
 /// Firmware request errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,34 +109,12 @@ pub fn validate_name(name: &str) -> Result<(), FirmwareError> {
     Ok(())
 }
 
-/// Build the Linux-compatible firmware search paths for `name`.
-///
-/// Order: `updates/<release>/`, `updates/`, `<release>/`, root. Returns the
-/// number of paths written into `out`.
-pub fn candidate_paths(
-    name: &str,
-    release: &str,
-    out: &mut [String; MAX_FIRMWARE_PATHS],
-) -> Result<usize, FirmwareError> {
-    validate_name(name)?;
-    if release.bytes().any(|b| b == b'/' || b == 0 || b < 0x20) {
-        return Err(FirmwareError::InvalidName);
-    }
-    let mut count = 0usize;
-    if !release.is_empty() {
-        out[count] = alloc::format!("{FIRMWARE_ROOT}/updates/{release}/{name}");
-        count += 1;
-    }
-    out[count] = alloc::format!("{FIRMWARE_ROOT}/updates/{name}");
-    count += 1;
-    if !release.is_empty() {
-        out[count] = alloc::format!("{FIRMWARE_ROOT}/{release}/{name}");
-        count += 1;
-    }
-    out[count] = alloc::format!("{FIRMWARE_ROOT}/{name}");
-    count += 1;
-    Ok(count)
-}
+mod paths;
+
+pub use paths::{
+    FirmwareDir, FirmwarePaths, candidate_paths, candidate_paths_with, clear_firmware_paths,
+    firmware_paths, set_firmware_paths, sysfs_data_path, sysfs_directory, sysfs_loading_path,
+};
 
 /// Build the NUL-separated uevent environment for a firmware request.
 ///
@@ -160,22 +141,6 @@ pub fn uevent_message(name: &str, modalias: Option<&str>) -> Result<Vec<u8>, Fir
     Ok(message)
 }
 
-/// Sysfs fallback directory for a firmware name.
-pub fn sysfs_directory(name: &str) -> Result<String, FirmwareError> {
-    validate_name(name)?;
-    Ok(alloc::format!("/sys/class/firmware/{name}"))
-}
-
-/// Sysfs fallback `loading` attribute path.
-pub fn sysfs_loading_path(name: &str) -> Result<String, FirmwareError> {
-    Ok(alloc::format!("{}/loading", sysfs_directory(name)?))
-}
-
-/// Sysfs fallback `data` attribute path.
-pub fn sysfs_data_path(name: &str) -> Result<String, FirmwareError> {
-    Ok(alloc::format!("{}/data", sysfs_directory(name)?))
-}
-
 /// Read-only firmware backend.
 pub trait FirmwareSource {
     /// Read `path` into `out`, refusing blobs larger than `max_bytes`.
@@ -187,17 +152,18 @@ pub trait FirmwareSource {
     ) -> Result<usize, FirmwareError>;
 }
 
-/// Resolve `name` through [`candidate_paths`] and load the first existing blob.
-pub fn load_from_source<S: FirmwareSource>(
+/// Resolve `name` using an explicit policy and load the first existing blob.
+pub fn load_from_source_with<S: FirmwareSource>(
+    paths: &FirmwarePaths,
     source: &mut S,
     name: &str,
     release: &str,
     out: &mut Vec<u8>,
 ) -> Result<usize, FirmwareError> {
-    let mut paths: [String; MAX_FIRMWARE_PATHS] = core::array::from_fn(|_| String::new());
-    let count = candidate_paths(name, release, &mut paths)?;
+    let mut candidates: [String; MAX_FIRMWARE_PATHS] = core::array::from_fn(|_| String::new());
+    let count = paths.candidate_paths(name, release, &mut candidates)?;
     let mut last_error = FirmwareError::NotFound;
-    for path in &paths[..count] {
+    for path in &candidates[..count] {
         match source.fetch(path, MAX_FIRMWARE_BYTES, out) {
             Ok(size) => return Ok(size),
             Err(FirmwareError::NotFound) => continue,
@@ -209,6 +175,17 @@ pub fn load_from_source<S: FirmwareSource>(
         }
     }
     Err(last_error)
+}
+
+/// Resolve `name` using the installed policy and load the first existing blob.
+pub fn load_from_source<S: FirmwareSource>(
+    source: &mut S,
+    name: &str,
+    release: &str,
+    out: &mut Vec<u8>,
+) -> Result<usize, FirmwareError> {
+    let paths = firmware_paths();
+    load_from_source_with(&paths, source, name, release, out)
 }
 
 /// State of one firmware request.
@@ -419,239 +396,4 @@ pub fn request_and_load<S: FirmwareSource>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    struct MockSource {
-        files: BTreeMap<String, Vec<u8>>,
-        fail_io: BTreeMap<String, bool>,
-    }
-
-    impl MockSource {
-        fn new() -> Self {
-            Self {
-                files: BTreeMap::new(),
-                fail_io: BTreeMap::new(),
-            }
-        }
-
-        fn add(&mut self, path: &str, data: &[u8]) {
-            self.files.insert(String::from(path), data.to_vec());
-        }
-    }
-
-    impl FirmwareSource for MockSource {
-        fn fetch(
-            &mut self,
-            path: &str,
-            max_bytes: usize,
-            out: &mut Vec<u8>,
-        ) -> Result<usize, FirmwareError> {
-            if self.fail_io.get(path).copied().unwrap_or(false) {
-                return Err(FirmwareError::Io);
-            }
-            let data = self.files.get(path).ok_or(FirmwareError::NotFound)?;
-            if data.len() > max_bytes {
-                return Err(FirmwareError::TooLarge);
-            }
-            out.clear();
-            out.extend_from_slice(data);
-            Ok(data.len())
-        }
-    }
-
-    #[test]
-    fn validates_firmware_names() {
-        assert_eq!(validate_name("iwlwifi-cc-a0-72.ucode"), Ok(()));
-        assert_eq!(validate_name("intel/ibt-20-1.sfi"), Ok(()));
-        for bad in [
-            "",
-            "/lib/firmware/x",
-            "a//b",
-            "../etc/passwd",
-            "a/../b",
-            "a/",
-            "a\\b",
-            "a\0b",
-            "a\nb",
-        ] {
-            assert_eq!(
-                validate_name(bad),
-                Err(FirmwareError::InvalidName),
-                "{bad:?}"
-            );
-        }
-        let long = "x".repeat(MAX_FIRMWARE_NAME + 1);
-        assert_eq!(validate_name(&long), Err(FirmwareError::InvalidName));
-    }
-
-    #[test]
-    fn builds_linux_search_order() {
-        let mut paths: [String; MAX_FIRMWARE_PATHS] = core::array::from_fn(|_| String::new());
-        let count = candidate_paths("iwlwifi-cc-a0-72.ucode", "0.1.0-kavrion", &mut paths).unwrap();
-        assert_eq!(count, 4);
-        assert_eq!(
-            paths[0],
-            "/lib/firmware/updates/0.1.0-kavrion/iwlwifi-cc-a0-72.ucode"
-        );
-        assert_eq!(paths[1], "/lib/firmware/updates/iwlwifi-cc-a0-72.ucode");
-        assert_eq!(
-            paths[2],
-            "/lib/firmware/0.1.0-kavrion/iwlwifi-cc-a0-72.ucode"
-        );
-        assert_eq!(paths[3], "/lib/firmware/iwlwifi-cc-a0-72.ucode");
-
-        let count = candidate_paths("rtl_nic/rtl8168h-2.fw", "", &mut paths).unwrap();
-        assert_eq!(count, 2);
-        assert_eq!(paths[0], "/lib/firmware/updates/rtl_nic/rtl8168h-2.fw");
-        assert_eq!(paths[1], "/lib/firmware/rtl_nic/rtl8168h-2.fw");
-        assert_eq!(
-            candidate_paths("../x", "", &mut paths),
-            Err(FirmwareError::InvalidName)
-        );
-    }
-
-    #[test]
-    fn resolves_first_existing_candidate() {
-        let mut source = MockSource::new();
-        source.add("/lib/firmware/updates/rtl_nic/rtl8168h-2.fw", &[1, 2, 3]);
-        source.add("/lib/firmware/rtl_nic/rtl8168h-2.fw", &[9]);
-        source
-            .fail_io
-            .insert("/lib/firmware/updates/rtl_nic/rtl8168h-2.fw".into(), true);
-        let mut out = Vec::new();
-        let size = load_from_source(&mut source, "rtl_nic/rtl8168h-2.fw", "6.1", &mut out).unwrap();
-        assert_eq!(size, 1);
-        assert_eq!(out, vec![9]);
-
-        let error = load_from_source(&mut source, "missing.bin", "6.1", &mut out).unwrap_err();
-        assert_eq!(error, FirmwareError::NotFound);
-    }
-
-    #[test]
-    fn uevent_and_sysfs_paths() {
-        let message = uevent_message("intel/ibt-20-1.sfi", Some("pci:v00008086d0000095E")).unwrap();
-        let fields: Vec<&[u8]> = message
-            .split(|byte| *byte == 0)
-            .filter(|s| !s.is_empty())
-            .collect();
-        assert_eq!(fields[0], b"ACTION=add");
-        assert_eq!(fields[1], b"SUBSYSTEM=firmware");
-        assert_eq!(fields[2], b"FIRMWARE=intel/ibt-20-1.sfi");
-        assert_eq!(fields[3], b"MODALIAS=pci:v00008086d0000095E");
-        assert!(message.ends_with(&[0]));
-        assert_eq!(
-            sysfs_loading_path("iwlwifi-cc-a0-72.ucode").unwrap(),
-            "/sys/class/firmware/iwlwifi-cc-a0-72.ucode/loading"
-        );
-        assert_eq!(
-            sysfs_data_path("iwlwifi-cc-a0-72.ucode").unwrap(),
-            "/sys/class/firmware/iwlwifi-cc-a0-72.ucode/data"
-        );
-        assert_eq!(
-            uevent_message("/abs", None),
-            Err(FirmwareError::InvalidName)
-        );
-    }
-
-    #[test]
-    fn loader_tracks_requests_and_timeouts() {
-        let mut loader = FirmwareLoader::new();
-        assert!(loader.is_empty());
-        loader.request("wifi.bin", 1000, Some(500)).unwrap();
-        assert_eq!(
-            loader.find("wifi.bin").unwrap().state,
-            FirmwareState::Requested
-        );
-        assert_eq!(loader.find("wifi.bin").unwrap().attempts, 1);
-        // Duplicate request while in flight does not reset state or attempts.
-        loader.request("wifi.bin", 2000, None).unwrap();
-        assert_eq!(loader.find("wifi.bin").unwrap().requested_at_ms, 1000);
-
-        loader.begin_loading("wifi.bin").unwrap();
-        assert_eq!(
-            loader.find("wifi.bin").unwrap().state,
-            FirmwareState::Loading
-        );
-        assert!(!loader.is_timed_out("wifi.bin", 1499));
-        assert!(loader.is_timed_out("wifi.bin", 1500));
-        assert_eq!(loader.expire(1500), 1);
-        assert_eq!(
-            loader.find("wifi.bin").unwrap().state,
-            FirmwareState::Failed
-        );
-
-        // Re-request after failure resets timestamp and increments attempts.
-        loader.request("wifi.bin", 3000, Some(100)).unwrap();
-        assert_eq!(loader.find("wifi.bin").unwrap().attempts, 2);
-        loader.request("wifi.bin", 3000, Some(100)).unwrap();
-        loader.begin_loading("wifi.bin").unwrap();
-        loader.complete("wifi.bin", 42).unwrap();
-        assert_eq!(
-            loader.find("wifi.bin").unwrap().state,
-            FirmwareState::Complete
-        );
-        assert_eq!(loader.find("wifi.bin").unwrap().size, 42);
-        assert_eq!(loader.expire(99_999), 0);
-        assert_eq!(
-            loader.complete("wifi.bin", MAX_FIRMWARE_BYTES + 1),
-            Err(FirmwareError::TooLarge)
-        );
-        assert_eq!(
-            loader.find("wifi.bin").unwrap().state,
-            FirmwareState::Failed
-        );
-        assert_eq!(loader.complete("missing", 1), Err(FirmwareError::NotFound));
-        assert_eq!(
-            loader.begin_loading("missing"),
-            Err(FirmwareError::NotFound)
-        );
-    }
-
-    #[test]
-    fn loader_is_bounded_and_reaps_finished_entries() {
-        let mut loader = FirmwareLoader::new();
-        for index in 0..MAX_FIRMWARE_REQUESTS {
-            let name = alloc::format!("fw{index}.bin");
-            loader.request(&name, 0, None).unwrap();
-        }
-        assert_eq!(
-            loader.request("overflow.bin", 0, None),
-            Err(FirmwareError::NoMemory)
-        );
-        loader.complete("fw0.bin", 16).unwrap();
-        loader.cancel("fw1.bin").unwrap();
-        assert_eq!(loader.reap(), 2);
-        assert_eq!(loader.len(), MAX_FIRMWARE_REQUESTS - 2);
-        assert!(loader.find("fw2.bin").is_some());
-    }
-
-    #[test]
-    fn request_and_load_end_to_end() {
-        let mut source = MockSource::new();
-        source.add("/lib/firmware/fw.bin", &[0xaa; 32]);
-        let mut loader = FirmwareLoader::new();
-        assert_eq!(
-            request_and_load(&mut loader, &mut source, "fw.bin", "test", 10).unwrap(),
-            32
-        );
-        assert_eq!(
-            loader.find("fw.bin").unwrap().state,
-            FirmwareState::Complete
-        );
-
-        assert_eq!(
-            request_and_load(&mut loader, &mut source, "missing.bin", "test", 20),
-            Err(FirmwareError::NotFound)
-        );
-        assert_eq!(
-            loader.find("missing.bin").unwrap().state,
-            FirmwareState::Failed
-        );
-        assert_eq!(
-            request_and_load(&mut loader, &mut source, "../bad", "test", 30),
-            Err(FirmwareError::InvalidName)
-        );
-    }
-}
+mod tests;

@@ -4,14 +4,18 @@
 //! (data) and `0x64` (status/command): bounded waits on the input/output buffer
 //! flags, controller self-test, port tests, configuration byte update and
 //! keyboard/mouse enabling. [`Ps2Keyboard`] translates scancode set 1
-//! (including `0xE0` extended and `0xE1` pause prefixes) into evdev key
+//! (including `0xE0` extended and `0xE1` pause prefixes) into neutral key
 //! press/release edges. [`Ps2Mouse`] decodes 3-byte (or IntelliMouse 4-byte
-//! wheel) packets into button edges and relative motion events.
+//! wheel) packets into button edges and relative motion events using the
+//! neutral `kernel_gfx::input` code space.
 //!
-//! The kernel adapter publishes the generated events through the existing
-//! evdev input queue; this module has no dependency on `kernel` or `kernel-gfx`.
+//! The kernel adapter publishes the generated events through the neutral input
+//! queue; this module has no dependency on `kernel` and only uses the neutral
+//! input code vocabulary from `kernel-gfx`.
 
 use crate::driver::PortIo;
+use crate::input::extra_key;
+use kernel_gfx::input::{EventType, button, key, rel};
 
 /// PS/2 data port.
 pub const PS2_DATA_PORT: u16 = 0x60;
@@ -271,19 +275,12 @@ impl<P: PortIo> I8042<P> {
     }
 }
 
-/// Evdev key/relative event produced by PS/2 decoding.
+/// Neutral key/button/relative event produced by PS/2 decoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ps2Event {
-    pub kind: Ps2EventKind,
+    pub kind: EventType,
     pub code: u16,
     pub value: i32,
-}
-
-/// Event category.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ps2EventKind {
-    Key,
-    Rel,
 }
 
 /// Small fixed-capacity event buffer.
@@ -320,9 +317,9 @@ impl Ps2Events {
         }
     }
 
-    fn key(&mut self, code: u16, pressed: bool) {
+    fn button(&mut self, code: u16, pressed: bool) {
         self.push(Ps2Event {
-            kind: Ps2EventKind::Key,
+            kind: EventType::Button,
             code,
             value: i32::from(pressed),
         });
@@ -331,7 +328,7 @@ impl Ps2Events {
     fn rel(&mut self, code: u16, value: i32) {
         if value != 0 {
             self.push(Ps2Event {
-                kind: Ps2EventKind::Rel,
+                kind: EventType::Rel,
                 code,
                 value,
             });
@@ -339,38 +336,33 @@ impl Ps2Events {
     }
 }
 
-/// `EV_REL` axis codes.
-pub const REL_X: u16 = 0;
-pub const REL_Y: u16 = 1;
-pub const REL_WHEEL: u16 = 8;
-
-/// Translate a set 1 make code (without break bit) to an evdev keycode.
+/// Translate a set 1 make code (without break bit) to a neutral key code.
 pub const fn set1_keycode(code: u8, extended: bool) -> Option<u16> {
     if extended {
         return match code {
-            0x1c => Some(96),
-            0x1d => Some(97),
-            0x35 => Some(98),
-            0x38 => Some(100),
-            0x47 => Some(102),
-            0x48 => Some(103),
-            0x49 => Some(104),
-            0x4b => Some(105),
-            0x4d => Some(106),
-            0x4f => Some(107),
-            0x50 => Some(108),
-            0x51 => Some(109),
-            0x52 => Some(110),
-            0x53 => Some(111),
-            0x5b => Some(125),
-            0x5c => Some(126),
-            0x5d => Some(127),
+            0x1c => Some(key::KP_ENTER),
+            0x1d => Some(key::CTRL_RIGHT),
+            0x35 => Some(key::KP_SLASH),
+            0x38 => Some(key::ALT_RIGHT),
+            0x47 => Some(key::HOME),
+            0x48 => Some(key::UP),
+            0x49 => Some(key::PAGE_UP),
+            0x4b => Some(key::LEFT),
+            0x4d => Some(key::RIGHT),
+            0x4f => Some(key::END),
+            0x50 => Some(key::DOWN),
+            0x51 => Some(key::PAGE_DOWN),
+            0x52 => Some(key::INSERT),
+            0x53 => Some(key::DELETE),
+            0x5b => Some(extra_key::META_LEFT),
+            0x5c => Some(extra_key::META_RIGHT),
+            0x5d => Some(extra_key::COMPOSE),
             _ => None,
         };
     }
     match code {
-        0x01 => Some(1),
-        0x02 => Some(2),
+        0x01 => Some(key::ESC),
+        0x02 => Some(key::DIGIT_1),
         0x03 => Some(3),
         0x04 => Some(4),
         0x05 => Some(5),
@@ -378,83 +370,83 @@ pub const fn set1_keycode(code: u8, extended: bool) -> Option<u16> {
         0x07 => Some(7),
         0x08 => Some(8),
         0x09 => Some(9),
-        0x0a => Some(10),
-        0x0b => Some(11),
-        0x0c => Some(12),
-        0x0d => Some(13),
-        0x0e => Some(14),
-        0x0f => Some(15),
-        0x10 => Some(16),
-        0x11 => Some(17),
-        0x12 => Some(18),
-        0x13 => Some(19),
-        0x14 => Some(20),
-        0x15 => Some(21),
-        0x16 => Some(22),
-        0x17 => Some(23),
-        0x18 => Some(24),
-        0x19 => Some(25),
-        0x1a => Some(26),
-        0x1b => Some(27),
-        0x1c => Some(28),
-        0x1d => Some(29),
-        0x1e => Some(30),
-        0x1f => Some(31),
-        0x20 => Some(32),
-        0x21 => Some(33),
-        0x22 => Some(34),
-        0x23 => Some(35),
-        0x24 => Some(36),
-        0x25 => Some(37),
-        0x26 => Some(38),
-        0x27 => Some(39),
-        0x28 => Some(40),
-        0x29 => Some(41),
-        0x2a => Some(42),
-        0x2b => Some(43),
-        0x2c => Some(44),
-        0x2d => Some(45),
-        0x2e => Some(46),
-        0x2f => Some(47),
-        0x30 => Some(48),
-        0x31 => Some(49),
-        0x32 => Some(50),
-        0x33 => Some(51),
-        0x34 => Some(52),
-        0x35 => Some(53),
-        0x36 => Some(54),
-        0x37 => Some(55),
-        0x38 => Some(56),
-        0x39 => Some(57),
-        0x3a => Some(58),
-        0x3b => Some(59),
-        0x3c => Some(60),
-        0x3d => Some(61),
-        0x3e => Some(62),
-        0x3f => Some(63),
-        0x40 => Some(64),
-        0x41 => Some(65),
-        0x42 => Some(66),
-        0x43 => Some(67),
-        0x44 => Some(68),
-        0x45 => Some(69),
-        0x46 => Some(70),
-        0x47 => Some(71),
-        0x48 => Some(72),
-        0x49 => Some(73),
-        0x4a => Some(74),
-        0x4b => Some(75),
-        0x4c => Some(76),
-        0x4d => Some(77),
-        0x4e => Some(78),
-        0x4f => Some(79),
-        0x50 => Some(80),
-        0x51 => Some(81),
-        0x52 => Some(82),
-        0x53 => Some(83),
+        0x0a => Some(key::DIGIT_9),
+        0x0b => Some(key::DIGIT_0),
+        0x0c => Some(key::MINUS),
+        0x0d => Some(key::EQUAL),
+        0x0e => Some(key::BACKSPACE),
+        0x0f => Some(key::TAB),
+        0x10 => Some(key::Q),
+        0x11 => Some(key::W),
+        0x12 => Some(key::E),
+        0x13 => Some(key::R),
+        0x14 => Some(key::T),
+        0x15 => Some(key::Y),
+        0x16 => Some(key::U),
+        0x17 => Some(key::I),
+        0x18 => Some(key::O),
+        0x19 => Some(key::P),
+        0x1a => Some(key::LEFT_BRACKET),
+        0x1b => Some(key::RIGHT_BRACKET),
+        0x1c => Some(key::ENTER),
+        0x1d => Some(key::CTRL_LEFT),
+        0x1e => Some(key::A),
+        0x1f => Some(key::S),
+        0x20 => Some(key::D),
+        0x21 => Some(key::F),
+        0x22 => Some(key::G),
+        0x23 => Some(key::H),
+        0x24 => Some(key::J),
+        0x25 => Some(key::K),
+        0x26 => Some(key::L),
+        0x27 => Some(key::SEMICOLON),
+        0x28 => Some(key::APOSTROPHE),
+        0x29 => Some(key::GRAVE),
+        0x2a => Some(key::SHIFT_LEFT),
+        0x2b => Some(key::BACKSLASH),
+        0x2c => Some(key::Z),
+        0x2d => Some(key::X),
+        0x2e => Some(key::C),
+        0x2f => Some(key::V),
+        0x30 => Some(key::B),
+        0x31 => Some(key::N),
+        0x32 => Some(key::M),
+        0x33 => Some(key::COMMA),
+        0x34 => Some(key::DOT),
+        0x35 => Some(key::SLASH),
+        0x36 => Some(key::SHIFT_RIGHT),
+        0x37 => Some(key::KP_MULTIPLY),
+        0x38 => Some(key::ALT_LEFT),
+        0x39 => Some(key::SPACE),
+        0x3a => Some(key::CAPS_LOCK),
+        0x3b => Some(key::F1),
+        0x3c => Some(key::F2),
+        0x3d => Some(key::F3),
+        0x3e => Some(key::F4),
+        0x3f => Some(key::F5),
+        0x40 => Some(key::F6),
+        0x41 => Some(key::F7),
+        0x42 => Some(key::F8),
+        0x43 => Some(key::F9),
+        0x44 => Some(key::F10),
+        0x45 => Some(key::NUM_LOCK),
+        0x46 => Some(key::SCROLL_LOCK),
+        0x47 => Some(key::KP_7),
+        0x48 => Some(key::KP_8),
+        0x49 => Some(key::KP_9),
+        0x4a => Some(key::KP_MINUS),
+        0x4b => Some(key::KP_4),
+        0x4c => Some(key::KP_5),
+        0x4d => Some(key::KP_6),
+        0x4e => Some(key::KP_PLUS),
+        0x4f => Some(key::KP_1),
+        0x50 => Some(key::KP_2),
+        0x51 => Some(key::KP_3),
+        0x52 => Some(key::KP_0),
+        0x53 => Some(key::KP_DOT),
         0x56 => Some(86),
-        0x57 => Some(87),
-        0x58 => Some(88),
+        0x57 => Some(key::F11),
+        0x58 => Some(key::F12),
         _ => None,
     }
 }
@@ -504,7 +496,7 @@ impl Ps2Keyboard {
                 let code = byte & 0x7f;
                 let key = set1_keycode(code, true)?;
                 return Some(Ps2Event {
-                    kind: Ps2EventKind::Key,
+                    kind: EventType::Key,
                     code: key,
                     value: i32::from(pressed),
                 });
@@ -523,7 +515,7 @@ impl Ps2Keyboard {
             0x80..=0xff => {
                 let key = set1_keycode(byte & 0x7f, false)?;
                 Some(Ps2Event {
-                    kind: Ps2EventKind::Key,
+                    kind: EventType::Key,
                     code: key,
                     value: 0,
                 })
@@ -534,7 +526,7 @@ impl Ps2Keyboard {
                 }
                 let key = set1_keycode(byte, false)?;
                 Some(Ps2Event {
-                    kind: Ps2EventKind::Key,
+                    kind: EventType::Key,
                     code: key,
                     value: 1,
                 })
@@ -568,13 +560,6 @@ pub struct Ps2Mouse {
     wheel: bool,
     previous_buttons: u8,
 }
-
-/// Left mouse button evdev code (`BTN_LEFT`).
-pub const BTN_LEFT: u16 = 0x110;
-/// Right mouse button evdev code (`BTN_RIGHT`).
-pub const BTN_RIGHT: u16 = 0x111;
-/// Middle mouse button evdev code (`BTN_MIDDLE`).
-pub const BTN_MIDDLE: u16 = 0x112;
 
 impl Ps2Mouse {
     /// Create a mouse decoder; `wheel` enables 4-byte IntelliMouse packets.
@@ -628,20 +613,20 @@ impl Ps2Mouse {
     pub fn events(&mut self, report: MouseReport) -> Ps2Events {
         let mut events = Ps2Events::new();
         let changed = self.previous_buttons ^ report.buttons;
-        for (bit, code) in [(0u8, BTN_LEFT), (1, BTN_RIGHT), (2, BTN_MIDDLE)] {
+        for (bit, code) in [(0u8, button::LEFT), (1, button::RIGHT), (2, button::MIDDLE)] {
             if changed & (1 << bit) != 0 {
-                events.key(code, report.buttons & (1 << bit) != 0);
+                events.button(code, report.buttons & (1 << bit) != 0);
             }
         }
         self.previous_buttons = report.buttons;
         if !report.x_overflow {
-            events.rel(REL_X, i32::from(report.dx));
+            events.rel(rel::X, i32::from(report.dx));
         }
         if !report.y_overflow {
-            // PS/2 Y grows upward; evdev REL_Y grows downward.
-            events.rel(REL_Y, -i32::from(report.dy));
+            // PS/2 Y grows upward; the neutral Y axis grows downward.
+            events.rel(rel::Y, -i32::from(report.dy));
         }
-        events.rel(REL_WHEEL, i32::from(report.wheel));
+        events.rel(rel::WHEEL, i32::from(report.wheel));
         events
     }
 }
@@ -653,252 +638,5 @@ impl Default for Ps2Mouse {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::VecDeque;
-
-    struct Fake8042 {
-        status: u8,
-        output: VecDeque<u8>,
-        config: u8,
-        expect_config: bool,
-        self_test_result: u8,
-        log: Vec<(u8, u8)>,
-    }
-
-    impl Fake8042 {
-        fn new() -> Self {
-            Self {
-                status: 0,
-                output: VecDeque::new(),
-                config: config::TRANSLATE | config::PORT2_CLOCK_DISABLE,
-                expect_config: false,
-                self_test_result: SELF_TEST_OK,
-                log: Vec::new(),
-            }
-        }
-
-        fn push_output(&mut self, byte: u8) {
-            self.output.push_back(byte);
-            self.status |= status::OUTPUT_FULL;
-        }
-    }
-
-    impl PortIo for Fake8042 {
-        fn inb(&mut self, port: u16) -> u8 {
-            if port == PS2_STATUS_PORT {
-                self.status
-            } else if port == PS2_DATA_PORT {
-                let byte = self.output.pop_front().unwrap_or(0);
-                if self.output.is_empty() {
-                    self.status &= !status::OUTPUT_FULL;
-                }
-                byte
-            } else {
-                0xff
-            }
-        }
-        fn inw(&mut self, _: u16) -> u16 {
-            0
-        }
-        fn inl(&mut self, _: u16) -> u32 {
-            0
-        }
-        fn outb(&mut self, port: u16, value: u8) {
-            self.log.push((port as u8, value));
-            if port == PS2_STATUS_PORT {
-                match value {
-                    command::SELF_TEST => self.push_output(self.self_test_result),
-                    command::TEST_PORT1 => self.push_output(0x00),
-                    command::TEST_AUX => self.push_output(0x00),
-                    command::READ_CONFIG => self.push_output(self.config),
-                    command::WRITE_CONFIG => self.expect_config = true,
-                    _ => {}
-                }
-            } else if port == PS2_DATA_PORT && self.expect_config {
-                self.config = value;
-                self.expect_config = false;
-            }
-        }
-        fn outw(&mut self, _: u16, _: u16) {}
-        fn outl(&mut self, _: u16, _: u32) {}
-    }
-
-    #[test]
-    fn initializes_controller_and_both_ports() {
-        let mut controller = I8042::new(Fake8042::new());
-        let info = controller.initialize().unwrap();
-        assert!(info.keyboard);
-        assert!(info.mouse);
-        assert_ne!(info.config & config::TRANSLATE, 0);
-        assert_ne!(info.config & config::PORT1_IRQ, 0);
-        assert_ne!(info.config & config::PORT2_IRQ, 0);
-        assert_eq!(info.config & config::PORT1_CLOCK_DISABLE, 0);
-        assert_eq!(info.config & config::PORT2_CLOCK_DISABLE, 0);
-        let log = &controller.io().log;
-        assert!(log.contains(&(PS2_STATUS_PORT as u8, command::SELF_TEST)));
-        assert!(log.contains(&(PS2_STATUS_PORT as u8, command::ENABLE_PORT1)));
-        assert!(log.contains(&(PS2_STATUS_PORT as u8, command::ENABLE_AUX)));
-    }
-
-    #[test]
-    fn self_test_failure_is_reported() {
-        let mut io = Fake8042::new();
-        io.self_test_result = 0x00;
-        let mut controller = I8042::new(io).with_timeout(10);
-        assert_eq!(controller.initialize(), Err(Ps2Error::SelfTestFailed));
-    }
-
-    #[test]
-    fn keyboard_decodes_make_break_and_extended_keys() {
-        let mut keyboard = Ps2Keyboard::new();
-        assert_eq!(
-            keyboard.decode(0x1e),
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: 30,
-                value: 1
-            })
-        );
-        assert_eq!(
-            keyboard.decode(0x9e),
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: 30,
-                value: 0
-            })
-        );
-        assert_eq!(keyboard.decode(0xe0), None);
-        assert_eq!(
-            keyboard.decode(0x48),
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: 103,
-                value: 1
-            })
-        );
-        assert_eq!(keyboard.decode(0xe0), None);
-        assert_eq!(
-            keyboard.decode(0xc8),
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: 103,
-                value: 0
-            })
-        );
-        // Pause sequence prefix + bytes are ignored.
-        assert_eq!(keyboard.decode(0xe1), None);
-        assert_eq!(keyboard.decode(0x1d), None);
-        assert_eq!(keyboard.decode(0x45), None);
-        assert_eq!(
-            keyboard.decode(0x1c),
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: 28,
-                value: 1
-            })
-        );
-        assert_eq!(keyboard.decode(0x00), None);
-        assert_eq!(keyboard.decode(0xff), None);
-    }
-
-    #[test]
-    fn mouse_decodes_buttons_motion_and_overflow() {
-        let mut mouse = Ps2Mouse::new(false);
-        // Left button, dx = +5, dy = +3 (up) -> REL_Y negative.
-        assert_eq!(mouse.feed(0x09), None);
-        assert_eq!(mouse.feed(0x05), None);
-        let report = mouse.feed(0x03).unwrap();
-        assert_eq!(
-            report,
-            MouseReport {
-                buttons: 1,
-                dx: 5,
-                dy: 3,
-                wheel: 0,
-                x_overflow: false,
-                y_overflow: false
-            }
-        );
-        let events = mouse.events(report);
-        assert_eq!(events.len(), 3);
-        assert_eq!(
-            events.as_slice()[0],
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: BTN_LEFT,
-                value: 1
-            })
-        );
-        assert_eq!(
-            events.as_slice()[1],
-            Some(Ps2Event {
-                kind: Ps2EventKind::Rel,
-                code: REL_X,
-                value: 5
-            })
-        );
-        assert_eq!(
-            events.as_slice()[2],
-            Some(Ps2Event {
-                kind: Ps2EventKind::Rel,
-                code: REL_Y,
-                value: -3
-            })
-        );
-
-        // Negative deltas and release edge.
-        assert_eq!(mouse.feed(0x08 | 0x10 | 0x20), None);
-        assert_eq!(mouse.feed(0xfe), None); // -2 (sign extended from bit4)
-        let report = mouse.feed(0xff).unwrap(); // dy = -1
-        assert_eq!(report.dx, -2);
-        assert_eq!(report.dy, -1);
-        let events = mouse.events(report);
-        assert_eq!(
-            events.as_slice()[0],
-            Some(Ps2Event {
-                kind: Ps2EventKind::Key,
-                code: BTN_LEFT,
-                value: 0
-            })
-        );
-    }
-
-    #[test]
-    fn intellimouse_wheel_is_sign_extended() {
-        let mut mouse = Ps2Mouse::new(true);
-        assert_eq!(mouse.feed(0x08), None);
-        assert_eq!(mouse.feed(0), None);
-        assert_eq!(mouse.feed(0), None);
-        let report = mouse.feed(0xff).unwrap();
-        assert_eq!(report.wheel, -1);
-        let events = mouse.events(report);
-        assert!(events.as_slice().contains(&Some(Ps2Event {
-            kind: Ps2EventKind::Rel,
-            code: REL_WHEEL,
-            value: -1
-        })));
-        // Overflow suppresses the affected axis.
-        let mut mouse = Ps2Mouse::new(false);
-        mouse.feed(0x08 | 0x40 | 0x80);
-        mouse.feed(0x10);
-        let report = mouse.feed(0x10).unwrap();
-        assert!(report.x_overflow && report.y_overflow);
-        let events = mouse.events(report);
-        assert!(
-            !events
-                .as_slice()
-                .iter()
-                .any(|event| matches!(event, Some(e) if e.kind == Ps2EventKind::Rel))
-        );
-    }
-
-    #[test]
-    fn invalid_first_byte_is_resynchronized() {
-        let mut mouse = Ps2Mouse::new(false);
-        assert_eq!(mouse.feed(0x00), None);
-        assert_eq!(mouse.feed(0x08), None);
-        assert_eq!(mouse.feed(0), None);
-        assert!(mouse.feed(0).is_some());
-    }
-}
+#[path = "i8042_tests.rs"]
+mod tests;

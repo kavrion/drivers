@@ -5,8 +5,14 @@ enumeración, MSI y MSI-X; virtio-pci legacy y moderno, protocolos
 virtio-blk/virtio-net/virtio-9p/virtio-gpu/virtio-input; controladores NVMe,
 e1000e/82574L, AHCI/SATA, xHCI, HDA, r8169 e i8042/PS2 con cableado en
 `kernel` cuando corresponde; ACPI/AML, DMAR/VT-d y TPM 2.0 CRB; matriz de
-hardware y política de no soportados en `hardware-soportado.md`; 395 tests de
-host.
+hardware y política de no soportados en `hardware-soportado.md`; **404 tests de
+host**. El crate (`repos/drivers`) depende de `kernel-core` y usa
+`kernel-gfx::input` como vocabulario neutral de eventos; errores neutrales
+`KernelError`/`KernelResult` (alias de `KvError`/`KvResult`), sin `errno`
+Linux. `input.rs` traduce HID/ejes/hat a códigos neutrales; las tablas HID→
+evdev Linux y la política Linux de firmware (`/lib/firmware`/updates/sysfs)
+viven en `abi-linux/src/dispatch/io/input/{hid.rs,firmware.rs}`; `FirmwarePaths`
+tiene default neutral sin raíces.
 
 El detalle está dividido por dominio. Este archivo solo indexa; no repite
 layouts ni firmas.

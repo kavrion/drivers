@@ -5,9 +5,10 @@
 //! global/local state, push/pop stacks, usage ranges and report IDs) and
 //! produces input/output/feature [`HidField`] layouts plus collection
 //! metadata. [`HidDecoder`] extracts bit-packed fields from input reports,
-//! translates HID usages to evdev codes and emits key edges, relative motion
-//! and absolute coordinates. Key presses are diffed across reports so held
-//! keys and buttons only produce one press/release edge.
+//! translates HID usages to the neutral `kernel_gfx::input` model and emits
+//! key edges, relative motion and absolute coordinates. Key presses are
+//! diffed across reports so held keys and buttons only produce one
+//! press/release edge.
 //!
 //! Limits: fields with report counts above [`MAX_FIELD_COUNT`] are clamped for
 //! decoding purposes, only 16-bit usages, no delimiters (alternate usages) or
@@ -16,6 +17,11 @@
 use alloc::vec::Vec;
 
 use super::UsbError;
+use kernel_gfx::input::{EventType, InputEvent, button, key_state, syn};
+
+use crate::input::{
+    button_usage_to_code, consumer_usage_to_keycode, hat, hid_axis_usage, hid_usage_to_keycode,
+};
 
 /// HID item prefix: long item marker.
 pub const HID_LONG_ITEM: u8 = 0xfe;
@@ -25,36 +31,6 @@ pub const MAX_HID_FIELDS: usize = 128;
 pub const MAX_FIELD_COUNT: u32 = 64;
 /// Maximum collections retained.
 pub const MAX_COLLECTIONS: usize = 32;
-
-/// `EV_SYN` event type.
-pub const EV_SYN: u16 = 0;
-/// `EV_KEY` event type.
-pub const EV_KEY: u16 = 1;
-/// `EV_REL` event type.
-pub const EV_REL: u16 = 2;
-/// `EV_ABS` event type.
-pub const EV_ABS: u16 = 3;
-/// `SYN_REPORT` code.
-pub const SYN_REPORT: u16 = 0;
-
-/// `REL_X` evdev code.
-pub const REL_X: u16 = 0;
-/// `REL_Y` evdev code.
-pub const REL_Y: u16 = 1;
-/// `REL_WHEEL` evdev code.
-pub const REL_WHEEL: u16 = 8;
-/// `ABS_X` evdev code.
-pub const ABS_X: u16 = 0;
-/// `ABS_Y` evdev code.
-pub const ABS_Y: u16 = 1;
-/// `ABS_HAT0X` evdev code.
-pub const ABS_HAT0X: u16 = 0x10;
-/// `ABS_HAT0Y` evdev code.
-pub const ABS_HAT0Y: u16 = 0x11;
-/// `BTN_LEFT` evdev code.
-pub const BTN_LEFT: u16 = 0x110;
-/// `BTN_TOUCH` evdev code.
-pub const BTN_TOUCH: u16 = 0x14a;
 
 /// HID field flag bits decoded from the main item flags.
 pub mod field_flags {
@@ -595,50 +571,28 @@ fn read_signed(data: &[u8]) -> i32 {
     }
 }
 
-/// evdev event produced by the HID decoder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HidEvent {
-    pub ty: u16,
-    pub code: u16,
-    pub value: i32,
-}
+/// Neutral input event produced by the HID decoder.
+pub type HidEvent = InputEvent;
 
-/// Decode one HID usage to an evdev event type/code.
-pub fn decode_hid_usage_to_evdev(usage: HidUsage, relative: bool) -> Option<(u16, u16)> {
+/// Decode one HID usage to a neutral event kind and code.
+pub fn decode_hid_usage(usage: HidUsage, relative: bool) -> Option<(EventType, u16)> {
     match usage.page {
-        0x07 => crate::xhci::hid::usage_to_keycode(usage.usage as u8).map(|code| (EV_KEY, code)),
-        0x09 => {
-            let code = match usage.usage {
-                0 => return None,
-                1..=15 => BTN_LEFT + (usage.usage - 1),
-                _ => return None,
-            };
-            Some((EV_KEY, code))
+        0x07 => hid_usage_to_keycode(usage.usage as u8).map(|code| (EventType::Key, code)),
+        0x09 => button_usage_to_code(usage.usage).map(|code| (EventType::Button, code)),
+        0x01 => {
+            let (is_relative, code) = hid_axis_usage(usage.usage, relative)?;
+            Some((
+                if is_relative {
+                    EventType::Rel
+                } else {
+                    EventType::Abs
+                },
+                code,
+            ))
         }
-        0x01 => match usage.usage {
-            0x30 => Some((
-                if relative { EV_REL } else { EV_ABS },
-                if relative { REL_X } else { ABS_X },
-            )),
-            0x31 => Some((
-                if relative { EV_REL } else { EV_ABS },
-                if relative { REL_Y } else { ABS_Y },
-            )),
-            0x38 => Some((EV_REL, REL_WHEEL)),
-            0x39 => Some((EV_ABS, ABS_HAT0X)),
-            _ => None,
-        },
-        0x0c => match usage.usage {
-            0x00cd => Some((EV_KEY, 164)), // KEY_PLAYPAUSE
-            0x00b5 => Some((EV_KEY, 163)), // KEY_NEXTSONG
-            0x00b6 => Some((EV_KEY, 165)), // KEY_PREVIOUSSONG
-            0x00e9 => Some((EV_KEY, 115)), // KEY_VOLUMEUP
-            0x00ea => Some((EV_KEY, 114)), // KEY_VOLUMEDOWN
-            0x00e2 => Some((EV_KEY, 113)), // KEY_MUTE
-            _ => None,
-        },
+        0x0c => consumer_usage_to_keycode(usage.usage).map(|code| (EventType::Key, code)),
         0x0d => match usage.usage {
-            0x42 => Some((EV_KEY, BTN_TOUCH)),
+            0x42 => Some((EventType::Button, button::TOUCH)),
             _ => None,
         },
         _ => None,
@@ -675,7 +629,7 @@ impl HidDecoder {
         self.pressed_keys.clear();
     }
 
-    /// Decode one input report into evdev-style events.
+    /// Decode one input report into neutral events.
     pub fn decode(&mut self, report: &[u8], out: &mut Vec<HidEvent>) {
         let (report_id, payload) = if self.descriptor.uses_report_ids() {
             match report.split_first() {
@@ -719,18 +673,16 @@ impl HidDecoder {
                         continue;
                     }
                     let usage = HidUsage::new(field.usage_page, raw as u16);
-                    if let Some((EV_KEY, code)) = decode_hid_usage_to_evdev(usage, false)
+                    if let Some((EventType::Key, code)) = decode_hid_usage(usage, false)
                         && !current_keys.contains(&code)
                     {
                         current_keys.push(code);
                     }
                     continue;
                 }
-                if let Some((ty, code)) =
-                    decode_hid_usage_to_evdev(usage, field.flags.is_relative())
-                {
-                    match ty {
-                        EV_KEY => {
+                if let Some((kind, code)) = decode_hid_usage(usage, field.flags.is_relative()) {
+                    match kind {
+                        EventType::Key | EventType::Button => {
                             let logical_min = field.logical_min;
                             let logical_max = field.logical_max;
                             let pressed = if logical_max > logical_min {
@@ -742,12 +694,12 @@ impl HidDecoder {
                                 current_keys.push(code);
                             }
                         }
-                        EV_REL | EV_ABS => {
+                        EventType::Rel | EventType::Abs => {
                             if usage.page == 0x01 && usage.usage == 0x39 {
                                 push_hat(value, field.logical_max, &mut events);
                                 continue;
                             }
-                            events.push(HidEvent { ty, code, value });
+                            events.push(InputEvent::new(kind, code, value));
                         }
                         _ => {}
                     }
@@ -757,49 +709,30 @@ impl HidDecoder {
         diff_keys(&self.pressed_keys, &current_keys, &mut events);
         self.pressed_keys = current_keys;
         if !events.is_empty() || !payload.is_empty() {
-            events.push(HidEvent {
-                ty: EV_SYN,
-                code: SYN_REPORT,
-                value: 0,
-            });
+            events.push(InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0));
         }
         out.extend_from_slice(&events);
     }
 }
 
 fn diff_keys(previous: &[u16], current: &[u16], events: &mut Vec<HidEvent>) {
+    let kind = |code: u16| EventType::from_raw(EventType::Key.as_u16(), code);
     for &code in previous {
         if !current.contains(&code) {
-            events.push(HidEvent {
-                ty: EV_KEY,
-                code,
-                value: 0,
-            });
+            events.push(InputEvent::new(kind(code), code, key_state::RELEASE));
         }
     }
     for &code in current {
         if !previous.contains(&code) {
-            events.push(HidEvent {
-                ty: EV_KEY,
-                code,
-                value: 1,
-            });
+            events.push(InputEvent::new(kind(code), code, key_state::PRESS));
         }
     }
 }
 
 fn push_hat(value: i32, logical_max: i32, events: &mut Vec<HidEvent>) {
     if !(0..=7).contains(&value) || (logical_max >= 0 && value > logical_max) {
-        events.push(HidEvent {
-            ty: EV_ABS,
-            code: ABS_HAT0X,
-            value: 0,
-        });
-        events.push(HidEvent {
-            ty: EV_ABS,
-            code: ABS_HAT0Y,
-            value: 0,
-        });
+        events.push(InputEvent::new(EventType::Abs, hat::X, 0));
+        events.push(InputEvent::new(EventType::Abs, hat::Y, 0));
         return;
     }
     let (x, y) = match value {
@@ -812,16 +745,8 @@ fn push_hat(value: i32, logical_max: i32, events: &mut Vec<HidEvent>) {
         6 => (-1, 0),
         _ => (-1, -1),
     };
-    events.push(HidEvent {
-        ty: EV_ABS,
-        code: ABS_HAT0X,
-        value: x,
-    });
-    events.push(HidEvent {
-        ty: EV_ABS,
-        code: ABS_HAT0Y,
-        value: y,
-    });
+    events.push(InputEvent::new(EventType::Abs, hat::X, x));
+    events.push(InputEvent::new(EventType::Abs, hat::Y, y));
 }
 
 fn read_bits(data: &[u8], bit_offset: u32, bit_size: u32) -> Option<u32> {

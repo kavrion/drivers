@@ -109,16 +109,22 @@ Referencias primarias fuera de `docs/`:
 | `tpm2` | [`tpm2/mod.rs`](../src/tpm2/mod.rs), [`tpm2/crb.rs`](../src/tpm2/crb.rs), [`tpm2/commands.rs`](../src/tpm2/commands.rs), [`tpm2/transport.rs`](../src/tpm2/transport.rs) | Base TPM 2.0 no-hardware: trait MMIO de 4 KiB, CRB por polling con deadline, stub TIS y codecs big-endian; el kernel aporta el adaptador MMIO, el probe y `/dev/tpm0` | `TpmTransport`, `TpmError`, `CrbDriver`, `TisTransport`, `PcrSelection`, `TpmDigest`, `startup_command`, `get_capability_command`, `pcr_read_command`, `pcr_extend_sha256_command`, `parse_*` | 12 |
 | `rtc` | [`rtc.rs`](../src/rtc.rs) | Reloj CMOS y conversión a tiempo Unix | `CmosRtc`, `RtcDateTime`, `RtcError`, `RtcRegisters` | 8 |
 
-Total actual: **395 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md).
+Total actual: **404 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md). El repositorio es `repos/drivers` (package `kernel-drivers`).
 
 ## Contratos con el kernel y reglas de dependencia
 
 Dependencias del crate:
 
 ```text
-kernel-drivers -> kernel-abi   (errno)
-               -> kernel-core  (KernelError, KernelResult, mem, irq, port I/O)
+kernel-drivers -> kernel-core (KernelError, KernelResult, mem, irq, port I/O)
+                   kernel-gfx (vocabulario neutral de entrada: EventType/InputEvent/códigos)
 ```
+
+`KernelError`/`KernelResult` son alias neutrales de `KvError`/`KvResult` de
+`kavrion-abi` expuestos por `kernel-core`; `kernel-drivers` no depende de
+`kernel-abi`, `kavrion-abi`, `abi-linux` ni `abi-native` y no usa `errno`
+Linux. Solo usa `kernel-gfx::input` como vocabulario neutral de eventos; no
+contiene tablas evdev ni rutas de firmware Linux (las instala `abi-linux`).
 
 Tipos compartidos que usa el crate:
 
@@ -152,9 +158,10 @@ Contratos que no deben romperse:
 - `virtio_input` fija `DEVICE_ID = 18`, IDs PCI `0x1011`/`0x1052`, colas 0
   (eventos) y 1 (status/LED, no implementada), `EVENT_SIZE = 8`,
   `F_REPEAT = 1` y `MAX_EVENT_BUFFER = 512`. `VirtioInput::poll_events` exige
-  `DRIVER_OK`, valida cada buffer completo antes de entregarlo, filtra
-  `REPEAT` sin `F_REPEAT`, cuenta lotes `SYN_REPORT`/`SYN_DROPPED` y no tiene
-  semántica rel/abs, LEDs, timer de repeat ni capa evdev de ioctls.
+  `DRIVER_OK`, valida cada buffer completo antes de entregarlo, convierte cada
+  evento al modelo neutral `kernel_gfx::input`, filtra `REPEAT` sin `F_REPEAT`,
+  cuenta lotes `Syn`/`SYN_REPORT`/`SYN_DROPPED` y no tiene semántica rel/abs,
+  LEDs, timer de repeat ni capa de ioctls.
 - `NvmeCommand` mide 64 bytes, `Completion` 16 bytes y `IdentifyController`
   4096 bytes; los layouts están fijados por tests.
 - `Trb` mide 16 bytes; `Ring` es un cursor acotado sobre una región DMA, sin
@@ -179,7 +186,8 @@ Integración con `kernel`:
   NVMe, e1000e, xHCI, AHCI y el fallback PS/2.
 - El glue de virtio-input (split-ring, DMA, `EventSink` sobre
   `kernel_gfx::input::EventQueue`, `/dev/input/event0`, `read`/`poll`/
-  `EVIOCGNAME`/`EVIOCGBIT`) pertenece a `kernel`; aquí solo viven el protocolo,
+  `EVIOCGNAME`/`EVIOCGBIT`) pertenece a `kernel-services/src/input/` y
+  `abi-linux/src/dispatch/io/input/`; aquí solo viven el protocolo,
   la máquina de estados y el mock.
 - Los controladores AHCI, NVMe, e1000e y xHCI tienen lógica funcional en esta
   crate; su cableado (DMA real, enumeración PCI, composición y adaptadores)
@@ -187,8 +195,8 @@ Integración con `kernel`:
 
 Reglas de dependencia:
 
-- Prohibido depender de `kernel`, `kernel-fs`, `kernel-net`, `kernel-gfx`,
-  `kernel-user` o `kernel-tools`.
+- Prohibido depender de `kernel`, `kernel-fs`, `kernel-net`, `kernel-user` o
+  `kernel-tools`; de `kernel-gfx` solo se admite el módulo neutral `input`.
 - Sin `unsafe`, sin crates externos; `alloc` se usa solo en parsers/codecs acotados (`acpi::aml`, `tpm2::commands`).
 - Sin programación directa de MMIO, DMA, doorbells, PRP/SGL o handlers IRQ.
 - Sin composición de drivers, orden de arranque ni exposición en `/sys`; eso
@@ -217,10 +225,10 @@ con FACP/DSDT/SSDT, DMAR (DRHD/RMRR/ATSR) y modelo de dispositivo.
 Smokes relevantes, desde la raíz del workspace:
 
 ```bash
-python3 repos/kernel-tests/qemu/virtio-smoke.py esp
-python3 repos/kernel-tests/qemu/9p-smoke.py esp
-bash repos/kernel-tests/qemu/boot-smoke.sh esp
-bash repos/kernel-tests/qemu/matrix-smoke.sh
+python3 repos/tests/qemu/virtio-smoke.py esp
+python3 repos/tests/qemu/9p-smoke.py esp
+bash repos/tests/qemu/boot-smoke.sh esp
+bash repos/tests/qemu/matrix-smoke.sh
 ```
 
 | Smoke | Qué valida | Relación con este crate |
@@ -251,7 +259,7 @@ Límites actuales:
   viven en `kernel`.
 - Virtio-gpu/input: protocolos, codecs, bookkeeping, polling y mock en este
   crate; 2D gpu sin 3D/virgl, cursor, blobs ni EDID. El adaptador de cola, DMA,
-  `/dev/dri`, evdev `/dev/input/event0` y los ioctls se conectan desde `kernel`
+  `/dev/dri`, `/dev/input/event0` y los ioctls se conectan desde `kernel`
   y `kernel-gfx`.
 - NVMe: controlador por polling con BAR0 MMIO, admin/I/O queues, Identify,
   PRP1/PRP2/PRP list, read/write/flush; el kernel añade MSI-X (vector 0x51) e
@@ -318,7 +326,7 @@ Deuda y próximos pasos:
   [`tecnica/06-e1000e.md`](tecnica/06-e1000e.md): contratos, layouts y
   comportamiento.
 - [`estructura.md`](estructura.md): árbol, módulos y límites.
-- En el workspace, `repos/kernel-tests/qemu/README.md` documenta los smokes y
+- En el workspace, `repos/tests/qemu/README.md` documenta los smokes y
   sus requisitos.
 
 Al cambiar este repo:

@@ -130,8 +130,9 @@ los eventos decodificados salen por `EventSink`.
 
 `VirtioInputEvent { type_: u16, code: u16, value: i32 }` es `repr(C)` de 8
 bytes. `encode`/`decode` usan little-endian (`type`/`code` u16 y `value` u32/i32
-en complemento a dos); `validate` acota `EV_MAX = 0x1f`, los códigos y los
-valores de `EV_SYN`/`EV_KEY`/`EV_SW`/`EV_LED`. `decode_events` exige que el
+en complemento a dos); `validate` acota `MAX_EVENT_TYPE = 0x1f`, los códigos
+y los valores de sincronización/tecla/switch/LED con constantes neutrales.
+`to_input()` convierte el evento wire en `kernel_gfx::input::InputEvent`. `decode_events` exige que el
 buffer sea múltiplo de 8 y valida cada entrada; el polling decodifica primero
 en un buffer temporal y solo entrega al sink después de validar el buffer
 completo, así que un evento malformado no produce una entrega parcial.
@@ -162,8 +163,9 @@ DRIVER_OK`:
   (`VIRTIO_F_VERSION_1`, etc.) no se negocian aquí: son del transporte.
 
 `poll_events(queue, sink)` exige `DRIVER_OK`, decodifica y valida cada buffer
-completo antes de entregar nada, filtra `EV_KEY`/`REPEAT` si `F_REPEAT` no se
-negoció, cuenta lotes `SYN_REPORT` y `SYN_DROPPED`, mantiene
+completo antes de entregar nada como `kernel_gfx::input::InputEvent`, filtra
+`Key`/`Button` con valor `REPEAT` si `F_REPEAT` no se negoció, cuenta lotes
+`Syn`/`SYN_REPORT`/`SYN_DROPPED`, mantiene
 `pending_batch` y devuelve un `PollReport` con buffers, eventos, lotes,
 repetidos filtrados y drops del sink. Si el sink rechaza un evento (cola llena),
 el evento se cuenta en `sink_dropped` y el polling continúa. Un buffer
@@ -224,7 +226,7 @@ no hay capa evdev de ioctls. El glue que falta en `kernel` es:
    Implementar `EventSink` en un newtype local que envuelva
    `kernel_gfx::input::EventQueue` (las reglas de orphan impiden hacerlo
    directamente), llame a `set_who(device_index)` y `set_now(reloj)` y haga
-   `push` del evento.
+   `push` del `InputEvent` neutral.
 3. Exponer `/dev/input/event0` (char 13:64): `read` de `struct input_event` de
    24 B, `poll(POLLIN)` y `EVIOCGNAME(256) = 0x81004506`,
    `EVIOCGBIT(0, 4) = 0x80044520`,

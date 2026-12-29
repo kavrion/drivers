@@ -1,87 +1,30 @@
-//! HID boot-keyboard report decoding and the HID-usage to evdev key map.
+//! HID boot-keyboard report decoding and the HID-usage to neutral key map.
 //!
 //! A boot keyboard sends eight-byte reports: one modifier bitmap, one reserved
 //! byte and six simultaneous key usages. The driver keeps the previous report
-//! and emits `EV_KEY` press/release edges for the keys that changed, exactly
-//! like the Linux `hid-input` keyboard map. Key usages without an evdev
-//! translation (error roll-over, vendor usages) are ignored.
+//! and emits neutral key press/release edges for the keys that changed. Key
+//! usages without a neutral translation (error roll-over, vendor usages) are
+//! ignored.
 //!
 //! No LEDs, no repeat timer and no report-protocol descriptors are handled
 //! here: the xHCI driver always uses the boot protocol, which every USB HID
 //! boot keyboard must support.
 
+use kernel_gfx::input::{EventType, InputEvent, key_state, syn};
+
+use crate::input::{KEY_BITMAP_BYTES, hid_usage_to_keycode, modifier_usage_to_keycode};
+
 /// Bytes in one boot-keyboard input report.
 pub const REPORT_BYTES: usize = 8;
 
-/// `EV_SYN`.
-pub const EV_SYN: u16 = 0;
-/// `EV_KEY`.
-pub const EV_KEY: u16 = 1;
-/// `SYN_REPORT`.
-pub const SYN_REPORT: u16 = 0;
-/// Key release value.
-pub const KEY_RELEASE: i32 = 0;
-/// Key press value.
-pub const KEY_PRESS: i32 = 1;
-
-/// Largest evdev key code emitted by the map (`KEY_MAX` is 0x2ff but the boot
-/// keyboard map only reaches the consumer-control block).
-pub const MAX_KEY_CODE: u16 = 0x2ff;
-/// Bytes needed for an `EV_KEY` capability bitmap up to [`MAX_KEY_CODE`].
-pub const KEY_BITMAP_BYTES: usize = 96;
-
-/// HID keyboard usage -> evdev key code (Linux `hid_keyboard` table).
-///
-/// Index zero is `KEY_RESERVED`; indices 4..=0x77 cover the boot keyboard,
-/// 0xe0..=0xe7 the modifiers. Unknown usages return `None`.
-const HID_KEYBOARD: [u16; 256] = [
-    0, 0, 0, 0, 30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, //
-    50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44, 2, 3, //
-    4, 5, 6, 7, 8, 9, 10, 11, 28, 1, 14, 15, 57, 12, 13, 26, //
-    27, 43, 43, 39, 40, 41, 51, 52, 53, 58, 59, 60, 61, 62, 63, 64, //
-    65, 66, 67, 68, 87, 88, 99, 70, 119, 110, 102, 104, 111, 107, 109, 106, //
-    105, 108, 103, 69, 98, 55, 74, 78, 96, 79, 80, 81, 75, 76, 77, 71, //
-    72, 73, 82, 83, 86, 127, 116, 117, 183, 184, 185, 186, 187, 188, 189, 190, //
-    191, 192, 193, 194, 134, 138, 130, 132, 128, 129, 131, 137, 133, 135, 136, 113, //
-    115, 114, 0, 0, 0, 121, 0, 89, 93, 124, 92, 94, 95, 0, 0, 0, //
-    122, 123, 90, 91, 85, 0, 0, 0, 0, 0, 0, 0, 111, 0, 0, 0, //
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
-    0, 0, 0, 0, 0, 0, 179, 180, 0, 0, 0, 0, 0, 0, 0, 0, //
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
-    0, 0, 0, 0, 0, 0, 0, 0, 111, 0, 0, 0, 0, 0, 0, 0, //
-    29, 42, 56, 125, 97, 54, 100, 126, 164, 166, 165, 163, 161, 115, 114, 113, //
-    150, 158, 159, 128, 136, 177, 178, 176, 142, 152, 173, 140, 0, 0, 0, 0, //
-];
-
-/// Modifier usage -> evdev key code (HID usages 0xe0..=0xe7).
-const MODIFIERS: [u16; 8] = [
-    29,  // KEY_LEFTCTRL
-    42,  // KEY_LEFTSHIFT
-    56,  // KEY_LEFTALT
-    125, // KEY_LEFTMETA
-    97,  // KEY_RIGHTCTRL
-    54,  // KEY_RIGHTSHIFT
-    100, // KEY_RIGHTALT
-    126, // KEY_RIGHTMETA
-];
-
-/// Translate one HID keyboard usage to an evdev key code.
+/// Translate one HID keyboard usage to a neutral key code.
 pub const fn usage_to_keycode(usage: u8) -> Option<u16> {
-    let code = HID_KEYBOARD[usage as usize];
-    if code == 0 { None } else { Some(code) }
+    hid_usage_to_keycode(usage)
 }
 
-/// Fill an `EV_KEY` capability bitmap with every key the boot map can emit.
+/// Fill a key capability bitmap with every key the boot map can emit.
 pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITMAP_BYTES]) {
-    bitmap.fill(0);
-    let mut usage = 0u16;
-    while usage < 256 {
-        if let Some(code) = usage_to_keycode(usage as u8) {
-            let code = code as usize;
-            bitmap[code / 8] |= 1 << (code % 8);
-        }
-        usage += 1;
-    }
+    crate::input::fill_key_bitmap(bitmap);
 }
 
 /// One key edge produced by a report diff.
@@ -89,6 +32,13 @@ pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITMAP_BYTES]) {
 pub struct KeyEdge {
     pub code: u16,
     pub value: i32,
+}
+
+impl KeyEdge {
+    /// Convert this edge into the neutral input model.
+    pub const fn to_input(self) -> InputEvent {
+        InputEvent::new(EventType::Key, self.code, self.value)
+    }
 }
 
 /// Pending edges for one report (at most eight modifiers and eight keys).
@@ -118,21 +68,23 @@ impl ReportEdges {
 /// Diff two boot-keyboard reports and return press/release edges.
 ///
 /// A report with no changes yields zero edges, so idle reports (the common
-/// case) never reach the evdev queue.
+/// case) never reach the input queue.
 pub fn diff_reports(previous: &[u8; REPORT_BYTES], report: &[u8; REPORT_BYTES]) -> ReportEdges {
     let mut edges = ReportEdges::default();
     let previous_modifiers = previous[0];
     let modifiers = report[0];
     let changed = previous_modifiers ^ modifiers;
     if changed != 0 {
-        for (bit, code) in MODIFIERS.iter().enumerate() {
-            if changed & (1 << bit) != 0 {
+        for bit in 0..8u8 {
+            if changed & (1 << bit) != 0
+                && let Some(code) = modifier_usage_to_keycode(bit)
+            {
                 let value = if modifiers & (1 << bit) != 0 {
-                    KEY_PRESS
+                    key_state::PRESS
                 } else {
-                    KEY_RELEASE
+                    key_state::RELEASE
                 };
-                edges.push(*code, value);
+                edges.push(code, value);
             }
         }
     }
@@ -143,7 +95,7 @@ pub fn diff_reports(previous: &[u8; REPORT_BYTES], report: &[u8; REPORT_BYTES]) 
             && !keys.contains(usage)
             && let Some(code) = usage_to_keycode(*usage)
         {
-            edges.push(code, KEY_RELEASE);
+            edges.push(code, key_state::RELEASE);
         }
     }
     for usage in keys {
@@ -151,7 +103,7 @@ pub fn diff_reports(previous: &[u8; REPORT_BYTES], report: &[u8; REPORT_BYTES]) 
             && !previous_keys.contains(usage)
             && let Some(code) = usage_to_keycode(*usage)
         {
-            edges.push(code, KEY_PRESS);
+            edges.push(code, key_state::PRESS);
         }
     }
     edges
@@ -189,9 +141,14 @@ impl BootKeyboard {
     }
 }
 
+/// Report a neutral synchronization sentinel for one keyboard batch.
+pub const REPORT_SYNC: InputEvent = InputEvent::new(EventType::Syn, syn::SYN_REPORT, 0);
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::extra_key;
+    use kernel_gfx::input::{key, key_state};
 
     fn report(modifiers: u8, keys: [u8; 6]) -> [u8; REPORT_BYTES] {
         let mut report = [0u8; REPORT_BYTES];
@@ -201,18 +158,18 @@ mod tests {
     }
 
     #[test]
-    fn hid_usage_table_matches_linux_keyboard_map() {
-        assert_eq!(usage_to_keycode(4), Some(30)); // a -> KEY_A
-        assert_eq!(usage_to_keycode(5), Some(48)); // b -> KEY_B
-        assert_eq!(usage_to_keycode(0x1e), Some(2)); // 1 -> KEY_1
-        assert_eq!(usage_to_keycode(0x27), Some(11)); // 0 -> KEY_0
-        assert_eq!(usage_to_keycode(0x28), Some(28)); // Enter
-        assert_eq!(usage_to_keycode(0x29), Some(1)); // Esc
-        assert_eq!(usage_to_keycode(0x2c), Some(57)); // Space
-        assert_eq!(usage_to_keycode(0x4f), Some(106)); // Right
-        assert_eq!(usage_to_keycode(0x52), Some(103)); // Up
-        assert_eq!(usage_to_keycode(0xe0), Some(29)); // LeftCtrl
-        assert_eq!(usage_to_keycode(0xe7), Some(126)); // RightMeta
+    fn hid_usage_table_uses_neutral_key_codes() {
+        assert_eq!(usage_to_keycode(4), Some(key::A));
+        assert_eq!(usage_to_keycode(5), Some(key::B));
+        assert_eq!(usage_to_keycode(0x1e), Some(key::DIGIT_1));
+        assert_eq!(usage_to_keycode(0x27), Some(key::DIGIT_0));
+        assert_eq!(usage_to_keycode(0x28), Some(key::ENTER));
+        assert_eq!(usage_to_keycode(0x29), Some(key::ESC));
+        assert_eq!(usage_to_keycode(0x2c), Some(key::SPACE));
+        assert_eq!(usage_to_keycode(0x4f), Some(key::RIGHT));
+        assert_eq!(usage_to_keycode(0x52), Some(key::UP));
+        assert_eq!(usage_to_keycode(0xe0), Some(key::CTRL_LEFT));
+        assert_eq!(usage_to_keycode(0xe7), Some(extra_key::META_RIGHT));
         assert_eq!(usage_to_keycode(0), None);
         assert_eq!(usage_to_keycode(1), None);
     }
@@ -236,8 +193,8 @@ mod tests {
         assert_eq!(
             edges.as_slice(),
             &[KeyEdge {
-                code: 30,
-                value: KEY_PRESS
+                code: key::A,
+                value: key_state::PRESS
             }]
         );
 
@@ -248,9 +205,13 @@ mod tests {
         assert_eq!(
             edges.as_slice(),
             &[KeyEdge {
-                code: 30,
-                value: KEY_RELEASE
+                code: key::A,
+                value: key_state::RELEASE
             }]
+        );
+        assert_eq!(
+            edges.as_slice()[0].to_input(),
+            InputEvent::new(EventType::Key, key::A, key_state::RELEASE)
         );
     }
 
@@ -263,16 +224,16 @@ mod tests {
         let next = report(0x02, [4, 5, 0, 0, 0, 0]);
         assert_eq!(keyboard.update(&next, &mut edges), 3);
         assert!(edges.as_slice().contains(&KeyEdge {
-            code: 42,
-            value: KEY_PRESS
+            code: key::SHIFT_LEFT,
+            value: key_state::PRESS
         }));
         assert!(edges.as_slice().contains(&KeyEdge {
-            code: 30,
-            value: KEY_PRESS
+            code: key::A,
+            value: key_state::PRESS
         }));
         assert!(edges.as_slice().contains(&KeyEdge {
-            code: 48,
-            value: KEY_PRESS
+            code: key::B,
+            value: key_state::PRESS
         }));
 
         // Release A only; Shift and B stay pressed.
@@ -281,8 +242,8 @@ mod tests {
         assert_eq!(
             edges.as_slice(),
             &[KeyEdge {
-                code: 30,
-                value: KEY_RELEASE
+                code: key::A,
+                value: key_state::RELEASE
             }]
         );
     }
@@ -294,7 +255,7 @@ mod tests {
         let rollover = report(0, [1, 2, 3, 0, 0, 0]);
         assert_eq!(keyboard.update(&rollover, &mut edges), 0);
         assert_eq!(edges.count(), 0);
-        // Usage 0x9a has no evdev translation in the Linux map.
+        // Usage 0x9a has no neutral key translation.
         let vendor = report(0, [0x9a, 0, 0, 0, 0, 0]);
         assert_eq!(keyboard.update(&vendor, &mut edges), 0);
     }
@@ -303,9 +264,15 @@ mod tests {
     fn key_bitmap_advertises_key_a_and_modifiers() {
         let mut bitmap = [0u8; KEY_BITMAP_BYTES];
         fill_key_bitmap(&mut bitmap);
-        assert_ne!(bitmap[30 / 8] & (1 << (30 % 8)), 0);
-        assert_ne!(bitmap[42 / 8] & (1 << (42 % 8)), 0);
-        assert_ne!(bitmap[126 / 8] & (1 << (126 % 8)), 0);
-        assert_eq!(bitmap[0] & 1, 0); // KEY_RESERVED is not advertised
+        assert_ne!(bitmap[key::A as usize / 8] & (1 << (key::A % 8)), 0);
+        assert_ne!(
+            bitmap[key::SHIFT_LEFT as usize / 8] & (1 << (key::SHIFT_LEFT % 8)),
+            0
+        );
+        assert_ne!(
+            bitmap[extra_key::META_RIGHT as usize / 8] & (1 << (extra_key::META_RIGHT % 8)),
+            0
+        );
+        assert_eq!(bitmap[0] & 1, 0);
     }
 }

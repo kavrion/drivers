@@ -18,7 +18,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 - AML mínimo en `src/acpi/aml.rs`: namespace, `Name`/`Scope`/`Device`/`Method`,
   `Package`/`Buffer`/integers, evaluador acotado y `\_S5`; el kernel hace
   poweroff ACPI (`reboot(2)` y builtin `poweroff`) y el smoke AML lo verifica.
-- 395 tests host y clippy limpio.
+- 404 tests host y clippy limpio.
 
 ## Estado
 
@@ -40,10 +40,12 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   backing DMA y la exposición `/dev/dri` se conectan desde `kernel` y
   `kernel-gfx`. Sin 3D/virgl, cursor, blobs ni interrupciones.
 - Virtio-input: codec LE, selectores de config, negociación de features,
-  polling con lotes `SYN_REPORT`, filtrado de repeat y mock de host. Sin
-  semántica rel/abs, cola 1/LEDs, timer de repeat ni capa evdev de ioctls; el
-  glue de split-ring, DMA, `/dev/input/event0` y `read`/`poll`/`EVIOCGNAME`/
-  `EVIOCGBIT` vive en `kernel`.
+  polling con lotes `SYN_REPORT`, filtrado de repeat y mock de host; el sink
+  entrega `kernel_gfx::input::InputEvent` neutral (sin layout Linux). Sin
+  semántica rel/abs, cola 1/LEDs ni timer de repeat. El glue de split-ring,
+  DMA y `/dev/input/event0` está en `kernel-services/src/input/`; la uAPI
+  evdev (`input_event` 24 B, `read`/`poll`/`EVIOC*`) en
+  `abi-linux/src/dispatch/io/input/`.
 - NVMe: ABI de comando/completion y controlador completo por polling: reset,
   AQA/ASQ/ACQ, doorbells, Identify Controller/Namespace, Create I/O CQ/SQ,
   PRP1/PRP2/PRP list, read/write/flush y errores tipados; su DMA pasa por el
@@ -78,15 +80,18 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   pendientes su cableado, varios namespaces y liberación de DMA.
 - AHCI/SATA está integrado en `kernel/src/ahci.rs` e `init.rs` (`/dev/sdaN`
   con read/write/flush); faltan varios puertos, NCQ y hotplug. PS/2/i8042 está
-  integrado como fallback en `kernel/src/input/ps2.rs` con teclado/ratón evdev;
-  faltan extensiones del protocolo y hotplug. HDA, firmware, r8169 y
+  integrado como fallback en `kernel-services/src/input/ps2.rs` (eventos
+  neutrales; uAPI evdev en `abi-linux`); faltan extensiones del protocolo y
+  hotplug. HDA, firmware, r8169 y
   energía/sensores tienen modelos/controladores host-testeables, con adaptadores
   de `kernel` pendientes.
-- La suite de host suma 395 tests: incluye el cierre P0 de hardware del
+- La suite de host suma **404 tests**: incluye el cierre P0 de hardware del
   2026-12-19 (PCIe ECAM/enumeración/MSI, ACPI IRQ/EC/power, AHCI, i8042,
-  firmware, USB/HID/BOT/hub/CDC, HDA, r8169, NICs y codec SGL NVMe), además de
-  ACPI XSDT/RSDT, FADT/DSDT, DMAR, TPM2, xHCI/e1000e, VT-d/IR, MSI-X, AML y
-  NVMe/xHCI MSI-X.
+  firmware neutral, USB/HID/BOT/hub/CDC, HDA, r8169, NICs y codec SGL NVMe),
+  además de ACPI XSDT/RSDT, FADT/DSDT, DMAR, TPM2, xHCI/e1000e, VT-d/IR,
+  MSI-X, AML, NVMe/xHCI MSI-X, entrada neutral HID→`kernel_gfx::input` y
+  `FirmwarePaths` inyectable (default sin `/lib/firmware`; política Linux en
+  `abi-linux`).
   `src/acpi.rs` (1298 líneas) sigue pendiente de dividir según `estructura.md`;
   las responsabilidades nuevas viven en `acpi/tables.rs`, `acpi/dmar.rs`,
   `acpi/tpm2.rs`, `acpi/aml.rs`, `acpi/irq.rs`, `acpi/ec.rs` y
@@ -121,7 +126,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 
 ## Cierre P0 hardware (2026-12-19)
 
-Añadidos y probados en host (395 tests en `kernel-drivers`): PCIe ECAM desde
+Añadidos y probados en host (404 tests en `kernel-drivers`): PCIe ECAM desde
 MCFG (`pci/ecam.rs`), enumeración recursiva con puentes/multifunción y
 reasignación de BARs 32/64 bits (`pci/enumerate.rs`), MSI y asignador de
 vectores (`pci/msi.rs`), enrutado ACPI/I/O APIC/`_PRT` (`acpi/irq.rs`), EC

@@ -5,7 +5,7 @@
 //! hardware ring cursor used by the controller ([`TrbRing`]). The controller
 //! itself lives in [`controller`]: PCI BAR0 register access, command/event
 //! rings, contexts, ports, control transfers and the boot-keyboard interrupt
-//! endpoint. [`hid`] holds the boot-report decoder and HID-to-evdev map.
+//! endpoint. [`hid`] holds the boot-report decoder and HID-to-neutral map.
 //!
 //! Limits: polling only (no MSI-X/IRQ), root-port devices only, one boot
 //! keyboard, no streams/isochronous transfers and no hot-unplug handling beyond

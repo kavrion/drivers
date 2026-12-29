@@ -111,7 +111,9 @@ impl ConfigReader for MockInput {
             config::ID_NAME => (&self.name, self.name_len),
             config::EV_BITS if subsel == self.ev_type => (&self.ev_bits, self.ev_len),
             config::ID_DEVIDS => (&self.devids, config::DEVIDS_BYTES),
-            config::ABS_INFO if subsel == ev::ABS as u8 => (&self.abs_info, config::ABS_INFO_BYTES),
+            config::ABS_INFO if subsel == EventType::Abs.as_u16() as u8 => {
+                (&self.abs_info, config::ABS_INFO_BYTES)
+            }
             _ => (&[], 0),
         };
         let copy = len.min(out.len());
@@ -148,9 +150,9 @@ impl EventQueue for MockInput {
     }
 }
 
-/// Fixed-size sink that records decoded events.
+/// Fixed-size sink that records decoded neutral events.
 pub struct MockSink {
-    events: [VirtioInputEvent; MAX_SINK_EVENTS],
+    events: [InputEvent; MAX_SINK_EVENTS],
     len: usize,
     accept_limit: usize,
 }
@@ -164,7 +166,7 @@ impl Default for MockSink {
 impl MockSink {
     pub const fn new() -> Self {
         Self {
-            events: [VirtioInputEvent::ZERO; MAX_SINK_EVENTS],
+            events: [InputEvent::EMPTY; MAX_SINK_EVENTS],
             len: 0,
             accept_limit: MAX_SINK_EVENTS,
         }
@@ -174,7 +176,7 @@ impl MockSink {
         self.accept_limit = limit.min(MAX_SINK_EVENTS);
     }
 
-    pub fn events(&self) -> &[VirtioInputEvent] {
+    pub fn events(&self) -> &[InputEvent] {
         &self.events[..self.len]
     }
 
@@ -188,7 +190,7 @@ impl MockSink {
 }
 
 impl EventSink for MockSink {
-    fn push_event(&mut self, event: VirtioInputEvent) -> bool {
+    fn push_event(&mut self, event: InputEvent) -> bool {
         if self.len < self.accept_limit && self.len < MAX_SINK_EVENTS {
             self.events[self.len] = event;
             self.len += 1;

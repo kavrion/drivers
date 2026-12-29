@@ -21,14 +21,18 @@ pub const FIS_OFFSET: usize = 0x0400;
 pub const CMD_TABLE_OFFSET: usize = 0x1000;
 /// Frame offset of the DMA data window.
 pub const DATA_OFFSET: usize = 0x2000;
-/// Data window pages (64 KiB).
-pub const DATA_PAGES: usize = 16;
+/// Data window pages (512 KiB).
+///
+/// AHCI/ATAPI commands carry a fixed per-command emulation latency, so a
+/// larger DMA window directly raises CD read throughput while each transfer
+/// stays well inside the 4 KiB command table's PRDT capacity.
+pub const DATA_PAGES: usize = 128;
 /// Maximum bytes per command chunk.
 pub const MAX_CHUNK_BYTES: usize = DATA_PAGES * PAGE_SIZE;
 /// Total contiguous frames required by one controller.
 pub const AHCI_DMA_FRAMES: usize = (DATA_OFFSET / PAGE_SIZE) + DATA_PAGES;
 /// Default poll iterations for command and port-reset waits.
-pub const MAX_POLL_ITERATIONS: u32 = 200_000_000;
+pub const MAX_POLL_ITERATIONS: u32 = 1_000_000;
 /// Logical sector size required by the driver.
 pub const LOGICAL_SECTOR_SIZE: u32 = 512;
 
@@ -539,7 +543,7 @@ impl<A: MmioAccess, D: AhciDma> AhciController<A, D> {
                 completed = true;
                 break;
             }
-            core::hint::spin_loop();
+            poll_backoff();
         }
         if !completed {
             return Err(AhciError::Timeout);
@@ -826,6 +830,23 @@ impl<A: MmioAccess, D: AhciDma> AhciController<A, D> {
     pub fn reset(&mut self) -> Result<(), AhciError> {
         self.stop_engine()?;
         self.bring_up()
+    }
+}
+
+/// Short TSC-based pause between PxCI MMIO polls.
+///
+/// Every PxCI read is an MMIO exit; polling in a tight loop from the vCPU
+/// starves QEMU's I/O thread of the BQL and turns each ATAPI read into a
+/// multi-millisecond stall. Waiting about 10 microseconds between polls keeps
+/// reads streaming near the host device rate while still noticing completion
+/// promptly. Host tests compile this to a no-op.
+fn poll_backoff() {
+    #[cfg(all(target_arch = "x86_64", not(test)))]
+    {
+        let start = kernel_core::cpu::rdtsc();
+        while kernel_core::cpu::rdtsc().wrapping_sub(start) < 30_000 {
+            core::hint::black_box(0);
+        }
     }
 }
 
