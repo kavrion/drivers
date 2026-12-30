@@ -105,9 +105,14 @@ pub mod config {
 ///
 /// The virtio-input wire format uses the hardware input type selectors and
 /// code ranges exposed by the neutral `kernel_gfx::input` model. These bounds
-/// only validate untrusted device data; no userspace ABI constants live here.
+/// only validate untrusted device data at the virtio-input protocol boundary;
+/// no Linux userspace ABI layout or syscall constant lives here. Linux code
+/// translation and uAPI limits live in `abi-linux`.
 pub const MAX_EVENT_TYPE: u16 = 0x1f;
-/// Largest virtio-input key/button code accepted from a device.
+/// Largest virtio-input protocol key/button code accepted from a device.
+///
+/// This is the upper bound of the hardware key/button code vocabulary carried
+/// by virtio-input events, not a Linux userspace ABI constant.
 pub const MAX_KEY_CODE: u16 = 0x2ff;
 /// Largest relative-axis code accepted from a device.
 pub const MAX_REL_CODE: u16 = 0x0f;
@@ -121,7 +126,10 @@ pub const MAX_SW_CODE: u16 = 0x10;
 pub const MAX_LED_CODE: u16 = 0x0f;
 /// Largest synchronization code accepted from a device.
 pub const MAX_SYN_CODE: u16 = 0x03;
-/// Largest generic code accepted for unknown event types.
+/// Largest generic virtio-input protocol code accepted for other event types.
+///
+/// Matches the hardware key/button vocabulary bound; no Linux ABI layout lives
+/// in `kernel-drivers`.
 pub const MAX_CODE: u16 = 0x2ff;
 
 /// Typed protocol, configuration and state-machine errors.

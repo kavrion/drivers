@@ -130,7 +130,7 @@ pub use virtio_input::{
 pub use virtio_pci::LegacyVirtioPci;
 pub use virtio_pci_modern::{ModernVirtioPci, SplitQueue, VirtioPciCapability, VirtioPciCaps};
 pub use xhci::{
-    HostEventSink, KEY_BITS_BYTES, KeyboardInfo, Ring, Trb, TrbRing, TrbSlot, XhciController,
-    XhciDma, XhciError, XhciLayout, XhciPollReport, fill_key_bitmap, probe_layout,
+    HostEventSink, KeyboardInfo, Ring, Trb, TrbRing, TrbSlot, XhciController, XhciDma, XhciError,
+    XhciLayout, XhciPollReport, fill_key_bitmap, probe_layout,
 };
 pub use xhci::{completion_code, trb_type};

@@ -18,8 +18,8 @@ pub mod controller;
 pub mod hid;
 
 pub use controller::{
-    HostEventSink, KEY_BITS_BYTES, KeyboardInfo, MAX_POLL_ITERATIONS, XhciController, XhciDma,
-    XhciError, XhciLayout, XhciPollReport, fill_key_bitmap, probe_layout,
+    HostEventSink, KeyboardInfo, MAX_POLL_ITERATIONS, XhciController, XhciDma, XhciError,
+    XhciLayout, XhciPollReport, fill_key_bitmap, probe_layout,
 };
 
 /// TRB size in bytes.
