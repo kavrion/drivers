@@ -20,7 +20,7 @@ Auditoría de neutralidad (2026-12-29): los protocolos de hardware no
 cambiaron; los drivers HID/virtio/PS2 emiten eventos neutrales y las tablas
 HID→evdev Linux, la uAPI evdev y la política `/lib/firmware` viven en
 `repos/abi-linux`; `FirmwarePaths` tiene default neutral sin raíces. La suite
-sigue cubriendo **404 tests**:
+sigue cubriendo **406 tests**:
 
 - PCI: parseo/formato BDF, entradas malformadas, clases, BARs, codificación
   del address legacy con bit de enable/truncación, rechazo de offsets o
@@ -90,7 +90,7 @@ cargo check -p kernel-drivers --target x86_64-unknown-none --offline
 cargo clippy -p kernel-drivers --target x86_64-unknown-none --offline -- -D warnings
 ```
 
-Resultado esperado: 404 tests OK, `check` y `clippy` limpios (los avisos de
+Resultado esperado: 406 tests OK, `check` y `clippy` limpios (los avisos de
 workspace sobre dependencias no usadas provienen del `Cargo.toml` raíz, que no
 se modifica desde esta crate).
 
@@ -154,7 +154,7 @@ Pendiente:
 7. HDA/firmware/r8169/energía: adaptadores en `repos/services` (`/dev/snd/*`,
    `FirmwarePaths` neutral + sysfs/uevent con la política Linux `/lib/firmware`
    en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
-8. VT-d: ATS/PRI, aislamiento DMA estricto y RMRR efectivo; el passthrough,
+8. VT-d: ATS/PRI y RMRR efectivo pendientes; el aislamiento DMA estricto por disposición ya está implementado en services (dominios privados, context tables por bus, faults, RMRR/ATSR); el passthrough,
    interrupt remapping, dominios por BDF y fault records ya están activos.
 9. TPM2: TIS (start method 6), TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log`,
    sellado/atestación; CRB, PCR 16 y `/dev/tpm0` ya están integrados.

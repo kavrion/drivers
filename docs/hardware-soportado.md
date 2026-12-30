@@ -30,7 +30,7 @@ fuera de esta lista se considera no soportado salvo ampliación posterior.
 | Equipo | CPU/GPU | Almacenamiento | Red cableada | Audio | Notas |
 |---|---|---|---|---|---|
 | Sobremesa Intel Q35/Z390 UEFI | Intel Core / iGPU GOP o discreta no acelerada | NVMe PCIe + SATA AHCI | Intel i219 (e1000e) | HDA Intel/Realtek (line-out) | Arranque UEFI, cadenas PCIe con puentes/root ports |
-| Sobremesa AMD B450/X570 UEFI | AMD Ryzen / GPU en GOP (sin aceleración nativa) | NVMe PCIe + SATA AHCI | Realtek RTL8168/8111 (r8169) | HDA AMD/Realtek | EC/ACPI, USB HID, AMP/ACPI de placa |
+| Sobremesa AMD B450/X570 UEFI | AMD Ryzen / GPU en GOP (sin aceleración nativa) | NVMe PCIe + SATA AHCI | Realtek RTL8168/8801 (r8169) | HDA AMD/Realtek | EC/ACPI, USB HID, AMP/ACPI de placa |
 
 Requisitos comunes: firmware UEFI x86_64 con ACPI 2.0+ (MADT/MCFG/FADT),
 teclado/ratón USB HID o PS/2, pantalla con GOP/simple-framebuffer (el backend

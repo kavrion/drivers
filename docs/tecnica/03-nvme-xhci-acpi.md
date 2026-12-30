@@ -315,4 +315,4 @@ con host address width y uno o más DRHD. El parser DMAR vive en
 `repos/drivers/src/acpi/dmar.rs`; el mapeo de `register_base`, translation,
 context tables y fault records están implementados en
 `repos/drivers/src/vtd.rs` y `repos/services/src/iommu.rs` (con ATS y
-aislamiento DMA estricto pendientes).
+aislamiento DMA estricto implementado en services: dominios privados por disposición y restricción antes de bus master, con faults y RMRR/ATSR).

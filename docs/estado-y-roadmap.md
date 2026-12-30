@@ -8,7 +8,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 > emiten códigos neutrales (`kernel_gfx::input`), `FirmwarePaths` tiene default
 > neutral sin raíces y las tablas HID→evdev Linux, la uAPI evdev y la política
 > `/lib/firmware`/updates/sysfs viven en `repos/abi-linux`. La suite sigue en
-> **404 tests de host**. Los apartados fechados siguientes se conservan como
+> **406 tests de host**. Los apartados fechados siguientes se conservan como
 > registro histórico.
 
 ## Cierre F5 software (2026-12-12)
@@ -22,12 +22,17 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   (0x52) usan MSI-X con IRQ real y sus smokes exigen `msix=1` e `irq>0`.
 - VT-d IR: `IrtEntry`, `enable_interrupt_remapping`, handles MSI, IRTA/IRE y
   `identity_for_sid`/`program_device_domain`; `iommu-ir-smoke.py` valida
-  `intremap=on` y dominios por BDF. El aislamiento de rangos DMA queda
-  pendiente (SLPT identidad).
+  `intremap=on` y dominios por BDF. **Actualización 2026-12-30:** el
+  aislamiento estricto de rangos DMA está implementado en
+  `repos/services/src/iommu.rs` (`restrict_device_dma_areas`) para e1000e,
+  NVMe y xHCI antes de habilitar bus master; `program_device_domain` clona la
+  context table por bus cuando es compartida, hay polling de fault records con
+  throttling en el timer, log de RMRR/ATSR y pruebas manuales xHCI/NVMe con
+  `intel-iommu` (dominos `ranges=1/3`, sin faults).
 - AML mínimo en `src/acpi/aml.rs`: namespace, `Name`/`Scope`/`Device`/`Method`,
   `Package`/`Buffer`/integers, evaluador acotado y `\_S5`; el kernel hace
   poweroff ACPI (`reboot(2)` y builtin `poweroff`) y el smoke AML lo verifica.
-- 404 tests host y clippy limpio.
+- 406 tests host y clippy limpio.
 
 ## Estado
 
@@ -83,7 +88,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   Intérprete AML mínimo (`acpi/aml.rs`) para `\_S5`, `_CRS`, `_PRT` y `_DSM`;
   VT-d real (`repos/drivers/src/vtd.rs` + `repos/services/src/iommu.rs`) con
   dominio identidad, interrupt remapping, dominios por BDF, fault records e
-  invalidación IOTLB. Sin ATS ni aislamiento DMA estricto. La base TPM2
+  invalidación IOTLB. Aislamiento DMA estricto implementado en services (e1000e/NVMe/xHCI, dominios por bus, faults, RMRR/ATSR); ATS sigue pendiente. La base TPM2
   (`repos/drivers/src/tpm2/`) se integra en `repos/services/src/tpm.rs` con CRB
   polling, PCR 16 y `/dev/tpm0`.
 - El controlador NVMe usa MMIO y DMA reales a través de `MmioAccess` y
@@ -98,7 +103,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
   y hotplug. HDA, firmware, r8169 y energía/sensores tienen
   modelos/controladores host-testeables, con adaptadores de `repos/services`
   pendientes.
-- La suite de host suma **404 tests**: incluye el cierre P0 de hardware del
+- La suite de host suma **406 tests**: incluye el cierre P0 de hardware del
   2026-12-19 (PCIe ECAM/enumeración/MSI, ACPI IRQ/EC/power, AHCI, i8042,
   firmware neutral, USB/HID/BOT/hub/CDC, HDA, r8169, NICs y codec SGL NVMe),
   además de ACPI XSDT/RSDT, FADT/DSDT, DMAR, TPM2, xHCI/e1000e, VT-d/IR,
@@ -130,7 +135,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
    en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
 7. Ampliar xHCI: hubs, varios dispositivos y hot-plug; `repos/services` ya usa
    MSI-X (0x52) e IRQ sobre un teclado boot en un puerto root.
-8. ATS/PRI y aislamiento DMA estricto por dispositivo en VT-d; el passthrough
+8. ATS/PRI y RMRR efectivo pendientes en VT-d; el aislamiento DMA estricto por dispositivo está implementado en services (e1000e/NVMe/xHCI); el passthrough
    identidad, interrupt remapping y dominios por BDF ya están activos.
 9. TPM2: TIS/TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log` y sellado;
    CRB, PCR 16 y `/dev/tpm0` ya están integrados en
@@ -142,7 +147,7 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 
 ## Cierre P0 hardware (2026-12-19)
 
-Añadidos y probados en host (404 tests en `kernel-drivers`): PCIe ECAM desde
+Añadidos y probados en host (406 tests en `kernel-drivers`): PCIe ECAM desde
 MCFG (`pci/ecam.rs`), enumeración recursiva con puentes/multifunción y
 reasignación de BARs 32/64 bits (`pci/enumerate.rs`), MSI y asignador de
 vectores (`pci/msi.rs`), enrutado ACPI/I/O APIC/`_PRT` (`acpi/irq.rs`), EC

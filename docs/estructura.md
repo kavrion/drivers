@@ -272,7 +272,7 @@ solo detalla las dependencias estructurales.
 | `acpi` | 65 | 15 base (RSDP, cabeceras, MADT, MCFG, FADT, helpers), 8 de `tables` (con TPM2), 10 de `dmar`, 8 de `tpm2` y 24 de `aml`. |
 | `rtc` | 8 | CMOS, BCD/binario, 12/24 h, siglo, fechas Unix y update-in-progress acotado. |
 | `tpm2` | 12 | CRB mock (camino feliz, timeouts, localidad, registros, tamaños, bounds/fallback, TPM_RC), stub TIS y bytes wire de Startup/GetCapability/PCR_Read/PCR_Extend. |
-| **Total** | **404** | Verificado con `cargo test -p kernel-drivers --offline`. |
+| **Total** | **406** | Verificado con `cargo test -p kernel-drivers --offline`. |
 
 Comandos:
 
@@ -334,7 +334,7 @@ Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`.
 Revisión 2026-12-29: los protocolos de hardware permanecen; HID→código neutral
 vive en `src/input.rs`/`src/xhci/hid.rs`, HID→evdev Linux y la política
 `/lib/firmware` en `repos/abi-linux`, y `FirmwarePaths` usa default neutral
-sin raíces. Total vigente: **404 tests**.
+sin raíces. Total vigente: **406 tests**.
 
 | Módulo | Archivos | Responsabilidad |
 |---|---|---|
@@ -350,9 +350,9 @@ sin raíces. Total vigente: **404 tests**.
 | `firmware` | `src/firmware.rs`, `src/firmware/{paths,tests}.rs` | Cargador de firmware neutral: validación, `FirmwarePaths` inyectable (default neutral sin raíces ni `/lib/firmware`),   uevent, sysfs fallback, estados y timeouts; `repos/abi-linux` instala la política Linux `/lib/firmware`/updates/sysfs. |
 | `usb` | `src/usb/{mod,descriptors,hid,storage,hub,cdc}.rs` | Descriptores USB, parser/decoder HID neutral, BOT/SCSI, hubs y CDC-ECM/NCM. |
 | `hda` | `src/hda/{mod,regs,codec,controller,tests}.rs` | Controlador HDA: CORB/RIRB, verbos, enumeración de codecs y stream PCM de salida. |
-| `r8169` | `src/r8169.rs` | NIC Realtek RTL8168/8111 mínima por polling con anillos TX/RX. |
+| `r8169` | `src/r8169.rs` | NIC Realtek RTL8168/8801 mínima por polling con anillos TX/RX. |
 | `nic` | `src/nic.rs` | Clasificación de NICs cableadas y Wi-Fi por PCI ID y alcance implementado. |
 | `nvme::sgl` | `src/nvme/sgl.rs` | Codec de descriptores SGL de 16 bytes (data block, bit bucket, segment). |
 
-Total vigente: **404 tests de host**; matriz de equipos y política de no soportados
+Total vigente: **406 tests de host**; matriz de equipos y política de no soportados
 en [`hardware-soportado.md`](hardware-soportado.md).

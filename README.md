@@ -22,7 +22,7 @@ códigos neutrales (`kernel_gfx::input`; las tablas HID→evdev Linux viven en
 `FirmwarePaths` neutral inyectable (default neutral sin raíces ni
 `/lib/firmware`; la política Linux la instala `repos/abi-linux`). Los
 protocolos de hardware (virtio/PCIe/NVMe/xHCI/AHCI/HDA) se mantienen. La suite
-de host suma **404 tests**. El DMA real
+de host suma **406 tests**. El DMA real
 de NVMe/e1000e se asigna en `repos/services/src/`; `kernel-drivers` (repositorio `repos/drivers`)
 depende solo de `kernel-core`, usa errores neutrales (`KernelError`/`KernelResult`,
 alias de `KvError`/`KvResult`, sin `errno` Linux) y sigue sin `unsafe` y sin
