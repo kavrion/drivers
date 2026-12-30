@@ -7,7 +7,8 @@
 //! direct physical dereference and no external dependency.
 //!
 //! Scope: 48-bit second-level translation with 4 KiB and 2 MiB pages, a
-//! 256-entry root table whose entries share one 256-entry context table,
+//! 256-entry root table with per-bus context tables (cloned on per-device
+//! override so BDFs on different buses do not collide),
 //! fault-record decoding, global IOTLB invalidation through the invalidation
 //! queue, per-source context entries for a small set of devices, and
 //! interrupt remapping (IRT programming plus the 128-bit remapped IRTE
@@ -19,9 +20,9 @@
 //! device (the e1000e) is present, so a normal boot with plain
 //! `-device intel-iommu` keeps the direct-MSI path.
 //!
-//! The device domains built by [`IommuDomain::identity_for_sids`] still use
-//! an identity second-level table: separate domain IDs and context entries
-//! exist, but DMA ranges are not isolated per device yet.
+//! [`IommuDomain::identity_for_sids`] builds a second-level table for an
+//! explicit physical range list; callers may pass a narrow DMA window for a
+//! strict per-device domain instead of the full RAM identity map.
 
 use kernel_core::mem::{PAGE_SIZE, PhysAddr};
 use kernel_core::mmio::MmioAccess;
@@ -1034,6 +1035,27 @@ impl IommuDomain {
         if let Err(error) = release_slpt(memory, self.slpt_root) {
             first_error = Some(error);
         }
+        // Per-bus overrides may have cloned the shared context table into
+        // private pages referenced only from this root table. Free every
+        // distinct context table except the primary one, then the primary.
+        let mut extra: alloc::vec::Vec<PhysAddr> = alloc::vec::Vec::new();
+        for index in 0..ROOT_ENTRIES {
+            let Ok(root) = read_root_entry(memory, self.root_table, index) else {
+                continue;
+            };
+            if !root.is_present() {
+                continue;
+            }
+            let table = root.context_table();
+            if table != self.context_table && !extra.contains(&table) {
+                extra.push(table);
+            }
+        }
+        for table in extra {
+            if let Err(error) = memory.free_page(table) {
+                first_error.get_or_insert(error);
+            }
+        }
         if let Err(error) = memory.free_page(self.context_table) {
             first_error.get_or_insert(error);
         }
@@ -1047,8 +1069,8 @@ impl IommuDomain {
     }
 }
 
-/// Install `device`'s domain and identity second-level table into `active`
-/// for every source ID in `sids`.
+/// Install `device`'s domain and second-level table into `active` for every
+/// source ID in `sids`.
 ///
 /// `active` is the domain currently referenced by `RTADDR` (normally the
 /// passthrough domain); its root table selects the bus and its context entry
@@ -1057,10 +1079,11 @@ impl IommuDomain {
 /// [`IommuDomain::identity_for_sid`]), otherwise an entry mismatch is
 /// reported as [`KernelError::InvalidArgument`].
 ///
-/// This kernel keeps one context table shared by every root entry, so BDFs
-/// with the same devfn on different buses still collide. Per-bus context
-/// tables and per-device DMA range isolation are pending; the second-level
-/// table here remains an identity map.
+/// When a root entry shares its context table with other buses, the first
+/// override for that bus clones the 256-entry context table into a private
+/// page and repoints only that bus. This keeps a BDF override from colliding
+/// with the same devfn on another PCI bus while preserving passthrough entries
+/// for the other functions on the same bus.
 pub fn program_device_domain<M: VtdMemory + ?Sized>(
     memory: &mut M,
     active: &IommuDomain,
@@ -1076,11 +1099,80 @@ pub fn program_device_domain<M: VtdMemory + ?Sized>(
         if read_context_entry(memory, device.context_table, index)? != context {
             return Err(KernelError::InvalidArgument);
         }
-        let root = read_root_entry(memory, active.root_table, usize::from(sid >> 8))?;
+        let bus = usize::from(sid >> 8);
+        let root = read_root_entry(memory, active.root_table, bus)?;
         if !root.is_present() {
             return Err(KernelError::NotFound);
         }
-        write_context_entry(memory, root.context_table(), index, context)?;
+        let mut table = root.context_table();
+        if root_context_table_is_shared(memory, active.root_table, bus, table)? {
+            let copy_table = alloc_page(memory)?;
+            if let Err(error) = copy_page(memory, table, copy_table) {
+                let _ = memory.free_page(copy_table);
+                return Err(error);
+            }
+            let updated = RootEntry::from_raw(
+                (root.low & !PHYS_4K_MASK) | (copy_table.get() & PHYS_4K_MASK),
+                root.high,
+            );
+            if let Err(error) = write_root_entry(memory, active.root_table, bus, updated) {
+                let _ = memory.free_page(copy_table);
+                return Err(error);
+            }
+            table = copy_table;
+        }
+        write_context_entry(memory, table, index, context)?;
+    }
+    Ok(())
+}
+
+/// Whether another bus root entry points at the same context table.
+fn root_context_table_is_shared<M: VtdMemory + ?Sized>(
+    memory: &M,
+    root_table: PhysAddr,
+    bus: usize,
+    table: PhysAddr,
+) -> KernelResult<bool> {
+    for index in 0..ROOT_ENTRIES {
+        if index == bus {
+            continue;
+        }
+        let root = read_root_entry(memory, root_table, index)?;
+        if root.is_present() && root.context_table() == table {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Copy one 4 KiB context table page through the [`VtdMemory`] seam.
+fn copy_page<M: VtdMemory + ?Sized>(
+    memory: &mut M,
+    source: PhysAddr,
+    destination: PhysAddr,
+) -> KernelResult<()> {
+    let mut buffer = [0u8; 256];
+    let mut offset = 0u64;
+    while offset < SLPT_PAGE_SIZE {
+        memory.read(
+            PhysAddr::new(
+                source
+                    .get()
+                    .checked_add(offset)
+                    .ok_or(KernelError::Overflow)?,
+            ),
+            &mut buffer,
+        )?;
+        memory.write(
+            PhysAddr::new(
+                destination
+                    .get()
+                    .checked_add(offset)
+                    .ok_or(KernelError::Overflow)?,
+            ),
+            &buffer,
+        )?;
+        offset += buffer.len() as u64;
     }
     Ok(())
 }
@@ -1334,7 +1426,7 @@ fn validate_ranges(ranges: &[PhysRange], info: &VtdInfo) -> KernelResult<()> {
     Ok(())
 }
 
-fn alloc_page<M: VtdMemory>(memory: &mut M) -> KernelResult<PhysAddr> {
+fn alloc_page<M: VtdMemory + ?Sized>(memory: &mut M) -> KernelResult<PhysAddr> {
     let phys = memory.alloc_zeroed_page()?;
     if phys.get() & (SLPT_PAGE_SIZE - 1) != 0 || phys.get() & !PHYS_4K_MASK != 0 {
         let _ = memory.free_page(phys);
@@ -2427,7 +2519,9 @@ mod tests {
                 .unwrap();
 
         program_device_domain(&mut memory, &active, &device, &[0x0010]).unwrap();
-        let table = active.context_table();
+        let root = read_root_entry(&memory, active.root_table(), 0).unwrap();
+        let table = root.context_table();
+        assert_ne!(table, active.context_table());
         let entry = read_context_entry(&memory, table, 0x10).unwrap();
         assert_eq!(entry.domain_id(), DomainId::new(1));
         assert_eq!(entry.address_space_root(), device.slpt_root());
@@ -2455,6 +2549,40 @@ mod tests {
 
         assert_eq!(active.teardown(&mut memory), Ok(()));
         assert_eq!(device.teardown(&mut memory), Ok(()));
+        assert_eq!(memory.resident_pages(), 0);
+    }
+    #[test]
+    fn program_device_domain_isolates_buses_with_same_devfn() {
+        let (_regs, info) = configured_regs(TEST_CAP);
+        let mut memory = TestMemory::new();
+        let ranges = [PhysRange::new(0x20_0000, 0x20_0000)];
+
+        let active = IommuDomain::identity(&mut memory, DomainId::new(0), &ranges, &info).unwrap();
+        let device =
+            IommuDomain::identity_for_sid(&mut memory, DomainId::new(1), &ranges, &info, 0x0110)
+                .unwrap();
+        program_device_domain(&mut memory, &active, &device, &[0x0110]).unwrap();
+        let bus0 = read_root_entry(&memory, active.root_table(), 0)
+            .unwrap()
+            .context_table();
+        let bus1 = read_root_entry(&memory, active.root_table(), 1)
+            .unwrap()
+            .context_table();
+        assert_ne!(bus0, bus1);
+        assert_eq!(
+            read_context_entry(&memory, bus1, 0x10).unwrap().domain_id(),
+            DomainId::new(1)
+        );
+        assert_eq!(
+            read_context_entry(&memory, bus0, 0x10).unwrap().domain_id(),
+            DomainId::new(0)
+        );
+        assert_eq!(
+            read_context_entry(&memory, bus0, 0x10).unwrap().domain_id(),
+            DomainId::new(0)
+        );
+        assert!(active.teardown(&mut memory).is_ok());
+        assert!(device.teardown(&mut memory).is_ok());
         assert_eq!(memory.resident_pages(), 0);
     }
 }

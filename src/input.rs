@@ -1,16 +1,14 @@
 //! Neutral hardware input tables and event helpers.
 //!
 //! HID usages, virtio-input wire selectors and PS/2 scancodes are translated
-//! to the neutral code space defined by `kernel_gfx::input`. No Linux
-//! userspace ABI layouts, ioctl requests or evdev constant tables live here:
-//! the Linux personality translates at its own boundary.
+//! to the neutral hardware code space defined by `kernel_gfx::input`. The
+//! numeric code space is shared with the hardware protocols; Linux userspace
+//! ABI layouts, ioctl requests and code translation tables live in the
+//! compatibility personality, which translates at its own boundary.
+
+use alloc::vec::Vec;
 
 use kernel_gfx::input::{abs, button, rel};
-
-/// Largest key/button code advertised by the capability bitmaps.
-pub const MAX_KEY_CODE: u16 = 0x2ff;
-/// Bytes needed for a key/button capability bitmap up to [`MAX_KEY_CODE`].
-pub const KEY_BITMAP_BYTES: usize = 96;
 
 /// Additional neutral codes not present in the compact `kernel_gfx::input`
 /// key/axis tables.
@@ -77,16 +75,29 @@ pub const fn hid_usage_to_keycode(usage: u8) -> Option<u16> {
     if code == 0 { None } else { Some(code) }
 }
 
-/// Fill a key/button capability bitmap with every key the boot map can emit.
-pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITMAP_BYTES]) {
-    bitmap.fill(0);
+/// Fill a dynamically-sized key/button capability bitmap with every key the
+/// boot map can emit.
+///
+/// The bitmap grows to cover the highest neutral code emitted and carries its
+/// own length; no Linux uAPI bitmap size is assumed here.
+pub fn fill_key_bitmap(bitmap: &mut Vec<u8>) {
+    bitmap.clear();
     let mut usage = 0u16;
     while usage < 256 {
         if let Some(code) = hid_usage_to_keycode(usage as u8) {
-            let code = code as usize;
-            bitmap[code / 8] |= 1 << (code % 8);
+            set_bitmap_bit(bitmap, code);
         }
         usage += 1;
+    }
+}
+
+fn set_bitmap_bit(bitmap: &mut Vec<u8>, bit: u16) {
+    let index = usize::from(bit / 8);
+    if index >= bitmap.len() {
+        bitmap.resize(index + 1, 0);
+    }
+    if let Some(byte) = bitmap.get_mut(index) {
+        *byte |= 1 << (bit % 8);
     }
 }
 
@@ -173,5 +184,20 @@ mod tests {
         let event = InputEvent::new(EventType::Key, key::A, 1);
         assert_eq!(event.kind, EventType::Key);
         assert_eq!(event.code, key::A);
+    }
+
+    #[test]
+    fn key_bitmap_is_dynamic_and_covers_the_boot_map() {
+        let mut bitmap = Vec::new();
+        fill_key_bitmap(&mut bitmap);
+        assert!(!bitmap.is_empty());
+        assert!(bitmap.len() > usize::from(key::A) / 8);
+        assert_ne!(bitmap[usize::from(key::A) / 8] & (1 << (key::A % 8)), 0);
+        assert_ne!(
+            bitmap[usize::from(extra_key::META_RIGHT) / 8] & (1 << (extra_key::META_RIGHT % 8)),
+            0
+        );
+        assert_eq!(bitmap[0] & 1, 0);
+        assert!(bitmap.len() > usize::from(extra_key::META_RIGHT) / 8);
     }
 }

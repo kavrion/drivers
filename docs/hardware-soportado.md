@@ -1,8 +1,14 @@
-# Hardware soportado y política de alcance (2026-12-19)
+# Hardware soportado y política de alcance (2026-12-19; revisado 2026-12-29)
 
 Este documento fija el alcance de hardware soportado: una matriz concreta de
 equipos de referencia y una política explícita de "no soportado" para todo lo
 demás.
+
+Revisión 2026-12-29: los protocolos de hardware (PCIe, NVMe, xHCI, AHCI, HDA,
+virtio, etc.) permanecen sin cambios; `src/input.rs` y `src/xhci/hid.rs`
+traducen HID a códigos neutrales (`kernel_gfx::input`), el cargador de firmware
+tiene default neutral (`FirmwarePaths` sin raíces) y las tablas HID→evdev Linux,
+la uAPI evdev y la política `/lib/firmware` viven en `repos/abi-linux`.
 
 ## Matriz mínima de referencia
 

@@ -44,7 +44,6 @@ use crate::pci::{
 
 use super::hid::{self, BootKeyboard, REPORT_BYTES, ReportEdges};
 use super::{Trb, TrbRing, completion_code, trb_type};
-use crate::input::KEY_BITMAP_BYTES;
 
 /// Native page size used by every ring, context and the ERST.
 const PAGE: usize = PAGE_SIZE;
@@ -1826,11 +1825,9 @@ enum RingKind {
     Ep1,
 }
 
-/// Number of key-bitmap bytes exported for the neutral capability bitmap.
-pub const KEY_BITS_BYTES: usize = KEY_BITMAP_BYTES;
-
-/// Fill the key/button capability bitmap.
-pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITS_BYTES]) {
+/// Fill the key/button capability bitmap; its length is the emitted code
+/// coverage, not a personality-specific bitmap size.
+pub fn fill_key_bitmap(bitmap: &mut alloc::vec::Vec<u8>) {
     hid::fill_key_bitmap(bitmap);
 }
 

@@ -328,9 +328,13 @@ kernel-drivers -> kernel-core, kernel-gfx (solo módulo neutral input)
   por debajo del límite duro; `acpi/tables.rs` (648) y `tpm2/tests.rs` (695)
   superan ligeramente el blando al ser archivos con tests.
 
-## 8. Módulos de hardware P0 (2026-12-19)
+## 8. Módulos de hardware P0 (2026-12-19; revisado 2026-12-29)
 
-Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`:
+Añadidos en el cierre P0 de hardware; todos con tests host y sin `unsafe`.
+Revisión 2026-12-29: los protocolos de hardware permanecen; HID→código neutral
+vive en `src/input.rs`/`src/xhci/hid.rs`, HID→evdev Linux y la política
+`/lib/firmware` en `repos/abi-linux`, y `FirmwarePaths` usa default neutral
+sin raíces. Total vigente: **404 tests**.
 
 | Módulo | Archivos | Responsabilidad |
 |---|---|---|

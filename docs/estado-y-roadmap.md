@@ -2,6 +2,15 @@
 
 Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests-estado.md).
 
+> **Actualización 2026-12-29:** auditoría de documentación tras la pasada de
+> extracción/neutralización. El código y los protocolos de hardware (virtio,
+> PCIe, NVMe, xHCI, AHCI, HDA, etc.) se mantienen; `input.rs`/`xhci/hid.rs`
+> emiten códigos neutrales (`kernel_gfx::input`), `FirmwarePaths` tiene default
+> neutral sin raíces y las tablas HID→evdev Linux, la uAPI evdev y la política
+> `/lib/firmware`/updates/sysfs viven en `repos/abi-linux`. La suite sigue en
+> **404 tests de host**. Los apartados fechados siguientes se conservan como
+> registro histórico.
+
 ## Cierre F5 software (2026-12-12)
 
 - VT-d real en `src/vtd.rs`: root/context tables, SLPT de 48 bits con hojas de
@@ -117,7 +126,8 @@ Detalle canónico: [tecnica/04-errores-tests-estado.md](tecnica/04-errores-tests
 5. AHCI: varios puertos, NCQ y hotplug; PS/2: extensiones del protocolo y
    hotplug. e1000e ya está integrado con MSI-X (0x50), IRQ y `NetDevice`.
 6. HDA/firmware/r8169/energía: adaptadores en `repos/services` (`/dev/snd/*`,
-   `/lib/firmware`+sysfs/uevent, probe PCI/`NetDevice`, SCI/sysfs/input).
+   `FirmwarePaths` neutral + sysfs/uevent con la política Linux `/lib/firmware`
+   en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
 7. Ampliar xHCI: hubs, varios dispositivos y hot-plug; `repos/services` ya usa
    MSI-X (0x52) e IRQ sobre un teclado boot en un puerto root.
 8. ATS/PRI y aislamiento DMA estricto por dispositivo en VT-d; el passthrough

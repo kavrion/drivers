@@ -16,7 +16,11 @@ Volver al [índice](../tecnica.md).
 
 ## 2. Tests de host
 
-La suite cubre **404 tests**:
+Auditoría de neutralidad (2026-12-29): los protocolos de hardware no
+cambiaron; los drivers HID/virtio/PS2 emiten eventos neutrales y las tablas
+HID→evdev Linux, la uAPI evdev y la política `/lib/firmware` viven en
+`repos/abi-linux`; `FirmwarePaths` tiene default neutral sin raíces. La suite
+sigue cubriendo **404 tests**:
 
 - PCI: parseo/formato BDF, entradas malformadas, clases, BARs, codificación
   del address legacy con bit de enable/truncación, rechazo de offsets o
@@ -138,8 +142,9 @@ Pendiente:
 2. Virtio-mmio, MSI-X/IOMMU y notificaciones con colas reales; integrar
    `LegacyVirtioPci` y `ModernVirtioPci` con `VirtioDevice`; virtio-fs sigue
    pendiente. Los drivers reales de red/9p están en `repos/services/src/`.
-3. Virtio-input: cola 1/LEDs y timer de repeat; la cola 0, DMA, evdev
-   `/dev/input/eventN` y los ioctls ya están integrados en `repos/services`.
+3. Virtio-input: cola 1/LEDs y timer de repeat; la cola 0, DMA y el glue de
+   `/dev/input/eventN` ya están integrados en `repos/services`; la uAPI evdev
+   (`input_event`, `EVIOC*`, tablas HID→evdev) vive en `repos/abi-linux`.
 4. NVMe: cablear el codec SGL en la ruta viva, varios namespaces, varios
    comandos en vuelo y liberación de DMA; controlador, MSI-X e IOMMU ya están.
 5. xHCI: hubs, varios dispositivos, hot-plug y liberación de DMA; el
@@ -147,7 +152,8 @@ Pendiente:
 6. AHCI: varios puertos, NCQ y hotplug; PS/2: extensiones del protocolo y
    hotplug.
 7. HDA/firmware/r8169/energía: adaptadores en `repos/services` (`/dev/snd/*`,
-   `/lib/firmware`+sysfs, probe PCI/`NetDevice`, SCI/sysfs/input).
+   `FirmwarePaths` neutral + sysfs/uevent con la política Linux `/lib/firmware`
+   en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
 8. VT-d: ATS/PRI, aislamiento DMA estricto y RMRR efectivo; el passthrough,
    interrupt remapping, dominios por BDF y fault records ya están activos.
 9. TPM2: TIS (start method 6), TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log`,

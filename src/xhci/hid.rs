@@ -10,9 +10,11 @@
 //! here: the xHCI driver always uses the boot protocol, which every USB HID
 //! boot keyboard must support.
 
+use alloc::vec::Vec;
+
 use kernel_gfx::input::{EventType, InputEvent, key_state, syn};
 
-use crate::input::{KEY_BITMAP_BYTES, hid_usage_to_keycode, modifier_usage_to_keycode};
+use crate::input::{hid_usage_to_keycode, modifier_usage_to_keycode};
 
 /// Bytes in one boot-keyboard input report.
 pub const REPORT_BYTES: usize = 8;
@@ -22,8 +24,9 @@ pub const fn usage_to_keycode(usage: u8) -> Option<u16> {
     hid_usage_to_keycode(usage)
 }
 
-/// Fill a key capability bitmap with every key the boot map can emit.
-pub fn fill_key_bitmap(bitmap: &mut [u8; KEY_BITMAP_BYTES]) {
+/// Fill a dynamically-sized key capability bitmap with every key the boot map
+/// can emit.
+pub fn fill_key_bitmap(bitmap: &mut Vec<u8>) {
     crate::input::fill_key_bitmap(bitmap);
 }
 
@@ -262,8 +265,9 @@ mod tests {
 
     #[test]
     fn key_bitmap_advertises_key_a_and_modifiers() {
-        let mut bitmap = [0u8; KEY_BITMAP_BYTES];
+        let mut bitmap = Vec::new();
         fill_key_bitmap(&mut bitmap);
+        assert!(!bitmap.is_empty());
         assert_ne!(bitmap[key::A as usize / 8] & (1 << (key::A % 8)), 0);
         assert_ne!(
             bitmap[key::SHIFT_LEFT as usize / 8] & (1 << (key::SHIFT_LEFT % 8)),

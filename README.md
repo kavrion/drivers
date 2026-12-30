@@ -4,7 +4,7 @@ Contratos y drivers de hardware: bus/dispositivo/driver, PCI/PCIe,
 virtio (blk, net, 9p, input y GPU 2D), NVMe, e1000e (Intel 82574L), xHCI, ACPI
 y TPM2. Sin `unsafe`, sin crates externos y con layouts ABI verificables.
 
-Estado: modelo de dispositivo y PCI legacy implementados; virtio sobre
+Estado (revisado 2026-12-29): modelo de dispositivo y PCI legacy implementados; virtio sobre
 transporte PCI legacy y moderno; **controlador NVMe real por polling** (BAR0,
 admin/I/O queues, Identify, PRP, read/write/flush) listo para QEMU/OVMF;
 **controlador e1000e/82574L por polling** (reset, MAC, rings legacy de 16 B,
@@ -17,9 +17,12 @@ descubrimiento ACPI XSDT/RSDT y base TPM2 CRB host-testeables; los servicios
 (`repos/services/src/`, con `repos/kernel` como composición fina) añaden
 MSI-X/IRQ e IOMMU a NVMe/e1000e/xHCI, integran `repos/services/src/tpm.rs`
 (ACPI TPM2, PCR 16, `/dev/tpm0`), la entrada HID/virtio/PS2 se traduce a
-códigos neutrales (`kernel_gfx::input`) y el cargador de firmware expone
-`FirmwarePaths` neutral inyectable (default sin `/lib/firmware`; la política
-Linux la instala `repos/abi-linux`). La suite de host suma **404 tests**. El DMA real
+códigos neutrales (`kernel_gfx::input`; las tablas HID→evdev Linux viven en
+`repos/abi-linux/src/dispatch/io/input/`) y el cargador de firmware expone
+`FirmwarePaths` neutral inyectable (default neutral sin raíces ni
+`/lib/firmware`; la política Linux la instala `repos/abi-linux`). Los
+protocolos de hardware (virtio/PCIe/NVMe/xHCI/AHCI/HDA) se mantienen. La suite
+de host suma **404 tests**. El DMA real
 de NVMe/e1000e se asigna en `repos/services/src/`; `kernel-drivers` (repositorio `repos/drivers`)
 depende solo de `kernel-core`, usa errores neutrales (`KernelError`/`KernelResult`,
 alias de `KvError`/`KvResult`, sin `errno` Linux) y sigue sin `unsafe` y sin

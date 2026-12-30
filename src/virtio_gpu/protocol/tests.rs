@@ -104,7 +104,7 @@ fn device_config_and_events_match_the_specification() {
 }
 
 #[test]
-fn ids_types_and_formats_are_the_linux_values() {
+fn ids_types_and_formats_match_the_virtio_specification() {
     assert_eq!(PCI_VENDOR_ID, 0x1af4);
     assert_eq!(PCI_DEVICE_ID_LEGACY, 0x100f);
     assert_eq!(PCI_DEVICE_ID_MODERN, 0x1050);
