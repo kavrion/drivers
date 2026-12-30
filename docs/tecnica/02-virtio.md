@@ -302,14 +302,14 @@ No implementa `VirtioDevice` porque las lecturas de registros toman `&mut self`
 
 Límites: una cola por llamada, polling, sin MSI-X, sin IOMMU, sin anillos packed
 y sin unmap automático. `probe` necesita un `MmioMapper` real; el adaptador de
-servicios está en `repos/services/src/mmio_mapper.rs` (ver §8). El device
+servicios está en `repos/core/src/mmio_mapper.rs` (ver §8). El device
 config no incluye reintentos por `config_generation`.
 
 ## 8. Integración del transporte en `repos/services`
 
 El glue actual vive en `repos/services/src/`:
 
-1. `repos/services/src/mmio_mapper.rs` implementa `unsafe impl
+1. `repos/core/src/mmio_mapper.rs` implementa `unsafe impl
    kernel_core::mmio::MmioMapper` con
    `with_frames(|frames| { let mut builder =
    PageTableBuilder::with_root(IdentityPageMemory, frames, root)?; ... })`, donde

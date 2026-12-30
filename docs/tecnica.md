@@ -6,7 +6,7 @@ virtio-blk/virtio-net/virtio-9p/virtio-gpu/virtio-input; controladores NVMe,
 e1000e/82574L, AHCI/SATA, xHCI, HDA, r8169 e i8042/PS2 con cableado en
 `repos/services/src/` y composición en `repos/kernel/src/init.rs` cuando
 corresponde; ACPI/AML, DMAR/VT-d y TPM 2.0 CRB; matriz de hardware y política
-de no soportados en `hardware-soportado.md`; **404 tests de host**. El crate
+de no soportados en `hardware-soportado.md`; **406 tests de host**. El crate
 (`repos/drivers`) depende de `kernel-core` y usa `kernel-gfx::input` como
 vocabulario neutral de eventos; errores neutrales `KernelError`/`KernelResult`
 (alias de `KvError`/`KvResult`), sin `errno` Linux. `input.rs` traduce

@@ -14,7 +14,7 @@ el mapeo HID→código neutral vive en `src/input.rs` y `src/xhci/hid.rs`, mient
 que HID→evdev Linux y la política `/lib/firmware`/updates/sysfs viven en
 `repos/abi-linux/src/dispatch/io/input/{hid.rs,firmware.rs}` (default neutral
 sin raíces en `FirmwarePaths`); `repos/abi-linux` publica la uAPI evdev. La
-suite sigue en **404 tests de host**.
+suite sigue en **406 tests de host**.
 
 ## Qué es esta carpeta y cómo usarla
 
@@ -118,7 +118,7 @@ Referencias primarias fuera de `docs/`:
 | `tpm2` | [`tpm2/mod.rs`](../src/tpm2/mod.rs), [`tpm2/crb.rs`](../src/tpm2/crb.rs), [`tpm2/commands.rs`](../src/tpm2/commands.rs), [`tpm2/transport.rs`](../src/tpm2/transport.rs) | Base TPM 2.0 no-hardware: trait MMIO de 4 KiB, CRB por polling con deadline, stub TIS y codecs big-endian; el kernel aporta el adaptador MMIO, el probe y `/dev/tpm0` | `TpmTransport`, `TpmError`, `CrbDriver`, `TisTransport`, `PcrSelection`, `TpmDigest`, `startup_command`, `get_capability_command`, `pcr_read_command`, `pcr_extend_sha256_command`, `parse_*` | 12 |
 | `rtc` | [`rtc.rs`](../src/rtc.rs) | Reloj CMOS y conversión a tiempo Unix | `CmosRtc`, `RtcDateTime`, `RtcError`, `RtcRegisters` | 8 |
 
-Total actual: **404 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md). El repositorio es `repos/drivers` (package `kernel-drivers`).
+Total actual: **406 tests de host** (verificado con `cargo test -p kernel-drivers --offline`). Incluye los módulos de hardware físico añadidos el 2026-12-19: `ahci`, `firmware`, `hda`, `i8042`, `nic`, `nvme::sgl`, `r8169`, `usb`, `pci::ecam/enumerate/msi` y `acpi::{ec,irq,power}`; matriz de equipos y alcance en [`hardware-soportado.md`](hardware-soportado.md). El repositorio es `repos/drivers` (package `kernel-drivers`).
 
 ## Contratos con el kernel y reglas de dependencia
 
@@ -305,7 +305,7 @@ Límites actuales:
   MCFG, FADT, tabla `TPM2`, AML mínimo (`\_S5`/`_CRS`/`_PRT`/`_DSM`) y VT-d real
   (`vtd.rs`, dominio identidad, IR, dominios por BDF y fault records). Los
   servicios consumen el inventario, programan el IOMMU y ejecutan el driver
-  TPM2 CRB (`repos/services/src/tpm.rs`); faltan ATS/aislamiento DMA estricto,
+  TPM2 CRB (`repos/services/src/tpm.rs`); falta ATS (aislamiento DMA estricto implementado en services: e1000e/NVMe/xHCI, dominios por bus, faults, RMRR/ATSR),
   ampliación AML y TPM 1.2/TIS/log de eventos.
 - `src/acpi.rs` tiene 1298 líneas y supera el límite duro de 800; debe dividirse
   en `acpi/` (`rsdp`, `header`, `madt`, `mcfg`, `fadt`, `tests`). Las
@@ -327,7 +327,7 @@ Deuda y próximos pasos:
    `FirmwarePaths` neutral + sysfs/uevent con la política Linux `/lib/firmware`
    en `repos/abi-linux`, probe PCI/`NetDevice`, SCI/sysfs/input).
 7. ACPI/AML: Embedded Controller, power resources, `_PRT` completo y reserva de
-   regiones; ATS/PRI, aislamiento DMA estricto y RMRR efectivo en VT-d.
+   regiones; ATS/PRI y RMRR efectivo pendientes en VT-d; el aislamiento DMA estricto por dispositivo está implementado en services.
 8. TPM2: TIS (start method 6), TPM 1.2, `/dev/tpmrm0`, log TCG2/`tpm_event_log`,
    sellado/atestación y hardware real.
 9. Fuzzing de descriptores/rings, pruebas QEMU adicionales de virtio/NVMe/
